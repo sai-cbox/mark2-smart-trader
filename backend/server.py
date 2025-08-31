@@ -179,6 +179,17 @@ def calculate_technical_indicators(df: pd.DataFrame) -> Dict[str, Any]:
             signals.append("Positive 5-Day Momentum")
             signal_strength += 10
             
+        # Basic trend signals (easier to trigger)
+        if latest['Close'] > prev['Close']:
+            signals.append("Price Rising")
+            signal_strength += 5
+            
+        # Support level signals
+        recent_low = df['Close'].tail(20).min()
+        if latest['Close'] > recent_low * 1.02:
+            signals.append("Above Recent Support")
+            signal_strength += 8
+            
         return {
             'signals': signals,
             'signal_strength': min(signal_strength, 100),
