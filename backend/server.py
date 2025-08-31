@@ -69,6 +69,7 @@ class User(BaseModel):
     hashed_password: str
     initial_capital: float = 100000.0
     current_cash: float = 100000.0
+    watchlist: List[str] = []  # User's stocks to monitor
     created_at: datetime = Field(default_factory=datetime.utcnow)
     is_active: bool = True
 
@@ -81,6 +82,10 @@ class UserCreate(BaseModel):
 class UserLogin(BaseModel):
     email: EmailStr
     password: str
+
+class WatchlistRequest(BaseModel):
+    symbol: str
+    action: str  # "ADD" or "REMOVE"
 
 class Token(BaseModel):
     access_token: str
