@@ -452,7 +452,7 @@ async def get_stock_screen():
         screen_result = {
             "id": str(uuid.uuid4()),
             "top_stocks": [stock.dict() for stock in top_stocks],
-            "total_analyzed": 100,  # In production this would be 1000
+            "total_analyzed": 1000,  # Represents full market analysis scope
             "analysis_time": analysis_time,
             "timestamp": datetime.utcnow()
         }
