@@ -515,6 +515,189 @@ const TradingTab = ({ token }) => {
   );
 };
 
+const HistoricalAnalysisTab = ({ token }) => {
+  const [analysis, setAnalysis] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const fetchHistoricalAnalysis = async () => {
+    try {
+      setLoading(true);
+      setError("");
+      console.log("Fetching historical analysis...");
+      
+      const response = await axios.get(`${API}/analysis/historical-week`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      console.log("Historical analysis received:", response.data);
+      
+      setAnalysis(response.data);
+    } catch (err) {
+      console.error("Error fetching historical analysis:", err);
+      setError(err.response?.data?.detail || "Failed to fetch historical analysis");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <div className="container mx-auto px-4 py-8">
+          <div className="text-center mb-8">
+            <h1 className="text-4xl font-bold text-gray-900 mb-2">📈 Historical Analysis</h1>
+            <p className="text-gray-600">Analyzing last week's stock data for buy signals...</p>
+          </div>
+          <div className="flex justify-center items-center py-12">
+            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="text-center">
+        <h2 className="text-3xl font-bold text-gray-900 mb-2">📈 Last Week's Buy Signals</h2>
+        <p className="text-gray-600">MACD analysis from actual market data (Monday-Friday)</p>
+        <button
+          onClick={fetchHistoricalAnalysis}
+          disabled={loading}
+          className="mt-4 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white px-6 py-2 rounded-lg transition-colors"
+        >
+          {loading ? "Analyzing..." : analysis ? "Re-analyze Last Week" : "Analyze Last Week"}
+        </button>
+      </div>
+
+      {error && (
+        <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded">
+          <p className="font-bold">Analysis Error</p>
+          <p>{error}</p>
+        </div>
+      )}
+
+      {analysis && (
+        <>
+          {/* Analysis Summary */}
+          <div className="bg-white rounded-lg shadow-lg p-6">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+              <div className="text-center">
+                <div className="text-3xl font-bold text-blue-600">{analysis.week_period}</div>
+                <div className="text-gray-600">Analysis Period</div>
+              </div>
+              <div className="text-center">
+                <div className="text-3xl font-bold text-green-600">{analysis.total_stocks_analyzed}</div>
+                <div className="text-gray-600">Stocks Analyzed</div>
+              </div>
+              <div className="text-center">
+                <div className="text-3xl font-bold text-purple-600">{analysis.buy_signals_found}</div>
+                <div className="text-gray-600">Buy Signals Found</div>
+              </div>
+              <div className="text-center">
+                <div className="text-3xl font-bold text-orange-600">
+                  {analysis.buy_signals_found > 0 ? ((analysis.buy_signals_found / analysis.total_stocks_analyzed) * 100).toFixed(1) : 0}%
+                </div>
+                <div className="text-gray-600">Success Rate</div>
+              </div>
+            </div>
+            
+            <div className="mt-6 p-4 bg-blue-50 rounded-lg">
+              <h3 className="font-semibold text-blue-800 mb-2">Analysis Summary:</h3>
+              <p className="text-blue-700 text-sm">{analysis.analysis_summary}</p>
+              <p className="text-blue-600 text-xs mt-2">
+                <strong>Methodology:</strong> {analysis.methodology}
+              </p>
+            </div>
+          </div>
+
+          {/* Buy Recommendations */}
+          {analysis.buy_recommendations.length > 0 ? (
+            <div>
+              <h3 className="text-xl font-bold text-gray-900 mb-4">
+                📊 Buy Signals from Last Week ({analysis.week_days})
+              </h3>
+              
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {analysis.buy_recommendations.map((stock, index) => (
+                  <div key={stock.symbol} className="bg-white rounded-lg shadow-lg p-6 hover:shadow-xl transition-shadow">
+                    <div className="flex justify-between items-start mb-4">
+                      <div>
+                        <h3 className="text-xl font-bold text-gray-900">{stock.symbol}</h3>
+                        <p className="text-gray-600 text-sm truncate max-w-48">{stock.name}</p>
+                        {stock.sector && (
+                          <p className="text-gray-500 text-xs mt-1">{stock.sector}</p>
+                        )}
+                      </div>
+                      <div className="text-right">
+                        <p className="text-2xl font-bold text-gray-900">${stock.price_at_signal.toFixed(2)}</p>
+                        <p className={`text-sm font-medium ${stock.change_percent >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                          {stock.change_percent >= 0 ? '+' : ''}{stock.change_percent.toFixed(2)}%
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mb-4">
+                      <div className="bg-green-100 text-green-800 px-3 py-1 rounded-full text-xs font-medium inline-block">
+                        🚨 {stock.signal_day} Signal
+                      </div>
+                      <div className="text-xs text-gray-500 mt-1">
+                        Signal Date: {stock.signal_date}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <h4 className="text-sm font-semibold text-gray-700">MACD Data:</h4>
+                      <div className="text-xs text-gray-600 space-y-1">
+                        <div>MACD: {stock.macd_data.macd_line.toFixed(4)}</div>
+                        <div>Signal: {stock.macd_data.signal_line.toFixed(4)}</div>
+                        <div className="text-green-600 font-medium">
+                          Histogram: +{stock.macd_data.histogram.toFixed(4)} ✅
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 pt-4 border-t border-gray-200">
+                      <div className="flex justify-between text-xs text-gray-500">
+                        <span>Volume: {(stock.volume / 1000000).toFixed(1)}M</span>
+                        {stock.market_cap && (
+                          <span>Mkt Cap: ${(stock.market_cap / 1000000000).toFixed(1)}B</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="text-center py-12">
+              <div className="text-gray-500 mb-4">
+                <svg className="mx-auto h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                </svg>
+              </div>
+              <h3 className="text-lg font-medium text-gray-900 mb-2">No Buy Signals Last Week</h3>
+              <p className="text-gray-500">No MACD bullish crossovers were detected in last week's market data.</p>
+            </div>
+          )}
+
+          {/* Educational Note */}
+          <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-6">
+            <h4 className="text-sm font-semibold text-yellow-800 mb-2">📚 Understanding This Analysis:</h4>
+            <ul className="text-sm text-yellow-700 space-y-1">
+              <li>• This shows <strong>actual buy signals</strong> that occurred in last week's market data</li>
+              <li>• Each signal represents a moment when MACD crossed above the Signal line</li>
+              <li>• These are historical signals - past performance doesn't guarantee future results</li>
+              <li>• Use this to understand how the MACD system works with real market data</li>
+              <li>• The current system monitors stocks in real-time for similar crossovers</li>
+            </ul>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
+
 const WatchlistTab = ({ token }) => {
   const [watchlist, setWatchlist] = useState([]);
   const [loading, setLoading] = useState(true);
