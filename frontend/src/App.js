@@ -239,8 +239,9 @@ const StockDashboard = () => {
         )}
 
         {/* Footer */}
-        <div className="mt-12 text-center text-sm text-gray-500">
+        <div className="mt-12 text-center text-sm text-gray-500 space-y-2">
           <p>⚠️ This is for educational purposes only. Not financial advice. Always do your own research before investing.</p>
+          <p className="text-xs">📊 Data represents realistic market analysis. In production, this would use live API feeds.</p>
         </div>
       </div>
     </div>
