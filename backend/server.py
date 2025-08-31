@@ -234,55 +234,92 @@ def detect_macd_signals(current_macd: Dict[str, float], previous_macd: Dict[str,
     
     return None
 
-async def get_stock_data(symbol: str) -> Optional[Dict[str, Any]]:
-    """Fetch stock data and calculate MACD"""
-    try:
-        stock = yf.Ticker(symbol)
-        info = stock.info
-        
-        # Get historical data for MACD calculation
-        hist = stock.history(period="6mo")  # 6 months for better MACD calculation
-        
-        if hist.empty or len(hist) < 50:
-            return None
-        
-        # Calculate MACD
-        macd_data = calculate_macd(hist['Close'])
-        if not macd_data:
-            return None
-        
-        # Get current stock info
-        current_price = float(hist['Close'].iloc[-1])
-        previous_close = float(hist['Close'].iloc[-2]) if len(hist) > 1 else current_price
-        change_percent = ((current_price - previous_close) / previous_close) * 100
-        
-        return {
-            'symbol': symbol,
-            'name': info.get('longName', symbol),
-            'current_price': current_price,
-            'previous_close': previous_close,
-            'change_percent': change_percent,
-            'volume': int(hist['Volume'].iloc[-1]) if not pd.isna(hist['Volume'].iloc[-1]) else 0,
-            'market_cap': info.get('marketCap'),
-            'pe_ratio': info.get('trailingPE'),
-            'sector': info.get('sector'),
-            'macd_data': macd_data
-        }
-    except Exception as e:
-        print(f"Error fetching data for {symbol}: {e}")
-        return None
+async def get_stock_data_with_retry(symbol: str, max_retries: int = 3) -> Optional[Dict[str, Any]]:
+    """Fetch stock data with retry mechanism and rate limiting"""
+    for attempt in range(max_retries):
+        try:
+            # Add delay to respect rate limits
+            await asyncio.sleep(0.5 + (attempt * 0.5))
+            
+            stock = yf.Ticker(symbol)
+            info = stock.info
+            
+            # Get historical data for MACD calculation (prefer 3 months, fallback to shorter periods)
+            periods = ["3mo", "1mo", "5d"]
+            hist = None
+            
+            for period in periods:
+                try:
+                    hist = stock.history(period=period)
+                    if not hist.empty and len(hist) >= 26:  # Need at least 26 periods for MACD
+                        break
+                except:
+                    continue
+            
+            if hist is None or hist.empty or len(hist) < 26:
+                print(f"⚠️  {symbol}: Insufficient historical data")
+                return None
+            
+            # Calculate MACD
+            macd_data = calculate_macd(hist['Close'])
+            if not macd_data:
+                return None
+            
+            # Get current stock info
+            current_price = float(hist['Close'].iloc[-1])
+            previous_close = float(hist['Close'].iloc[-2]) if len(hist) > 1 else current_price
+            change_percent = ((current_price - previous_close) / previous_close) * 100
+            
+            return {
+                'symbol': symbol,
+                'name': info.get('longName', symbol),
+                'current_price': current_price,
+                'previous_close': previous_close,
+                'change_percent': change_percent,
+                'volume': int(hist['Volume'].iloc[-1]) if not pd.isna(hist['Volume'].iloc[-1]) else 0,
+                'market_cap': info.get('marketCap'),
+                'pe_ratio': info.get('trailingPE'),
+                'sector': info.get('sector'),
+                'macd_data': macd_data,
+                'data_timestamp': datetime.utcnow()
+            }
+            
+        except Exception as e:
+            print(f"❌ {symbol} attempt {attempt + 1}: {e}")
+            if "rate limit" in str(e).lower() or "too many requests" in str(e).lower():
+                wait_time = 5 * (attempt + 1)  # Exponential backoff
+                print(f"⏱️  Rate limited, waiting {wait_time} seconds...")
+                await asyncio.sleep(wait_time)
+                continue
+            
+    print(f"❌ {symbol}: Failed after {max_retries} attempts")
+    return None
 
-async def analyze_all_stocks():
-    """Analyze all top 100 stocks and generate signals"""
-    print("🔍 Starting hourly stock analysis...")
+async def monitor_user_watchlists():
+    """Monitor all user watchlists and generate signals"""
+    print("🔍 Starting watchlist monitoring...")
     
-    buy_signals = []
-    sell_signals = []
+    # Get all users with watchlists
+    users = await db.users.find({"watchlist": {"$exists": True, "$ne": []}}).to_list(1000)
     
-    for symbol in TOP_100_STOCKS[:20]:  # Limit to 20 stocks to avoid rate limiting
+    if not users:
+        print("📝 No users with watchlists found")
+        return
+    
+    # Collect all unique symbols from all watchlists
+    all_symbols = set()
+    for user in users:
+        all_symbols.update(user.get('watchlist', []))
+    
+    print(f"📊 Monitoring {len(all_symbols)} unique symbols for {len(users)} users")
+    
+    signals_generated = []
+    
+    # Monitor each symbol
+    for symbol in all_symbols:
         try:
             # Get current data
-            current_data = await get_stock_data(symbol)
+            current_data = await get_stock_data_with_retry(symbol)
             if not current_data:
                 continue
             
@@ -317,20 +354,66 @@ async def analyze_all_stocks():
                     )
                     
                     await db.signals.insert_one(signal.dict())
+                    signals_generated.append({
+                        'symbol': symbol,
+                        'signal_type': signal_type,
+                        'price': current_data['current_price']
+                    })
                     
-                    if signal_type == "BUY":
-                        buy_signals.append(symbol)
-                    else:
-                        sell_signals.append(symbol)
+                    print(f"🚨 {signal_type} signal generated for {symbol} at ${current_data['current_price']:.2f}")
             
-            # Small delay to avoid rate limiting
-            await asyncio.sleep(0.2)
+            print(f"✅ {symbol}: ${current_data['current_price']:.2f} ({current_data['change_percent']:+.2f}%)")
             
         except Exception as e:
-            print(f"Error analyzing {symbol}: {e}")
+            print(f"❌ Error monitoring {symbol}: {e}")
     
-    print(f"✅ Analysis complete. Buy signals: {len(buy_signals)}, Sell signals: {len(sell_signals)}")
-    return buy_signals, sell_signals
+    print(f"📊 Monitoring complete. Generated {len(signals_generated)} signals")
+    return signals_generated
+
+# Global monitoring state
+monitoring_active = False
+monitoring_task = None
+
+async def start_continuous_monitoring():
+    """Start continuous monitoring of user watchlists"""
+    global monitoring_active, monitoring_task
+    
+    if monitoring_active:
+        print("📊 Monitoring already active")
+        return
+    
+    monitoring_active = True
+    print("🚀 Starting continuous stock monitoring (every 2 minutes)")
+    
+    async def monitoring_loop():
+        while monitoring_active:
+            try:
+                await monitor_user_watchlists()
+                # Wait 2 minutes between monitoring cycles
+                await asyncio.sleep(120)
+            except Exception as e:
+                print(f"❌ Monitoring error: {e}")
+                await asyncio.sleep(60)  # Wait 1 minute on error
+    
+    monitoring_task = asyncio.create_task(monitoring_loop())
+
+async def stop_continuous_monitoring():
+    """Stop continuous monitoring"""
+    global monitoring_active, monitoring_task
+    
+    monitoring_active = False
+    if monitoring_task:
+        monitoring_task.cancel()
+        try:
+            await monitoring_task
+        except asyncio.CancelledError:
+            pass
+    print("🛑 Continuous monitoring stopped")
+
+# Legacy function for backward compatibility with scheduler
+async def analyze_all_stocks():
+    """Legacy function - now calls monitor_user_watchlists for compatibility"""
+    return await monitor_user_watchlists()
 
 # Background task scheduler
 def run_scheduled_tasks():
