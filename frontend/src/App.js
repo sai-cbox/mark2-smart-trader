@@ -516,6 +516,336 @@ const TradingTab = ({ token }) => {
   );
 };
 
+const ApiDocumentationTab = ({ token }) => {
+  const [testResults, setTestResults] = useState({});
+  const [loading, setLoading] = useState(false);
+
+  const apiEndpoints = [
+    {
+      category: "Authentication",
+      endpoints: [
+        {
+          method: "POST",
+          path: "/api/auth/register",
+          description: "Register a new user account",
+          params: "email, username, password, initial_capital",
+          auth: false,
+          example: "Register with $100,000 starting capital"
+        },
+        {
+          method: "POST",
+          path: "/api/auth/login",
+          description: "Login to existing account",
+          params: "email, password",
+          auth: false,
+          example: "Get JWT token for API access"
+        }
+      ]
+    },
+    {
+      category: "Stock Analysis & Recommendations",
+      endpoints: [
+        {
+          method: "GET",
+          path: "/api/stocks/recommendations",
+          description: "Get current buy recommendations based on MACD signals",
+          params: "None",
+          auth: false,
+          example: "Real-time buy signals from monitored stocks"
+        },
+        {
+          method: "GET",
+          path: "/api/analysis/historical-week",
+          description: "Analyze last week's market data for buy signals",
+          params: "None",
+          auth: false,
+          example: "Historical MACD crossovers from Monday-Friday"
+        },
+        {
+          method: "GET",
+          path: "/api/stocks/{symbol}/macd",
+          description: "Get MACD data for a specific stock symbol",
+          params: "symbol (path parameter)",
+          auth: false,
+          example: "MACD analysis for AAPL, TSLA, etc."
+        }
+      ]
+    },
+    {
+      category: "Watchlist Management",
+      endpoints: [
+        {
+          method: "GET",
+          path: "/api/watchlist",
+          description: "Get user's watchlist with current stock data",
+          params: "None",
+          auth: true,
+          example: "List of personally monitored stocks"
+        },
+        {
+          method: "POST",
+          path: "/api/watchlist/manage",
+          description: "Add or remove stocks from watchlist",
+          params: "symbol, action (ADD/REMOVE)",
+          auth: true,
+          example: "Add AAPL or remove TSLA from watchlist"
+        }
+      ]
+    },
+    {
+      category: "Portfolio & Trading",
+      endpoints: [
+        {
+          method: "GET",
+          path: "/api/portfolio",
+          description: "Get user's portfolio with P&L calculations",
+          params: "None",
+          auth: true,
+          example: "Current positions, cash balance, total returns"
+        },
+        {
+          method: "POST",
+          path: "/api/trading/execute",
+          description: "Execute buy or sell orders with virtual cash",
+          params: "symbol, trade_type (BUY/SELL), quantity",
+          auth: true,
+          example: "Buy 10 shares of AAPL at market price"
+        },
+        {
+          method: "GET",
+          path: "/api/trades/history",
+          description: "Get user's complete trade history",
+          params: "None",
+          auth: true,
+          example: "All past buy/sell transactions"
+        }
+      ]
+    },
+    {
+      category: "Alerts & Signals",
+      endpoints: [
+        {
+          method: "GET",
+          path: "/api/signals/sell-alerts",
+          description: "Get sell signals for user's owned stocks",
+          params: "None",
+          auth: true,
+          example: "MACD bearish crossovers for portfolio positions"
+        }
+      ]
+    },
+    {
+      category: "Monitoring Control",
+      endpoints: [
+        {
+          method: "POST",
+          path: "/api/monitoring/start",
+          description: "Start continuous stock monitoring (every 3 minutes)",
+          params: "None",
+          auth: false,
+          example: "Begin real-time MACD analysis"
+        },
+        {
+          method: "POST",
+          path: "/api/monitoring/stop",
+          description: "Stop continuous monitoring",
+          params: "None",
+          auth: false,
+          example: "Pause real-time analysis"
+        },
+        {
+          method: "GET",
+          path: "/api/monitoring/status",
+          description: "Check current monitoring status",
+          params: "None",
+          auth: false,
+          example: "See if monitoring is active/inactive"
+        }
+      ]
+    }
+  ];
+
+  const testEndpoint = async (endpoint) => {
+    const key = `${endpoint.method}_${endpoint.path}`;
+    setLoading(true);
+    
+    try {
+      const headers = {};
+      if (endpoint.auth && token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
+      let response;
+      const fullUrl = `${API}${endpoint.path.replace('{symbol}', 'AAPL')}`;
+      
+      if (endpoint.method === 'GET') {
+        response = await axios.get(fullUrl, { headers });
+      } else if (endpoint.method === 'POST') {
+        // Sample POST data based on endpoint
+        let data = {};
+        if (endpoint.path.includes('watchlist/manage')) {
+          data = { symbol: 'AAPL', action: 'ADD' };
+        } else if (endpoint.path.includes('trading/execute')) {
+          data = { symbol: 'AAPL', trade_type: 'BUY', quantity: 1 };
+        }
+        response = await axios.post(fullUrl, data, { headers });
+      }
+
+      setTestResults(prev => ({
+        ...prev,
+        [key]: {
+          status: 'success',
+          statusCode: response.status,
+          data: response.data,
+          timestamp: new Date().toLocaleTimeString()
+        }
+      }));
+    } catch (error) {
+      setTestResults(prev => ({
+        ...prev,
+        [key]: {
+          status: 'error',
+          statusCode: error.response?.status || 'Network Error',
+          data: error.response?.data || { error: error.message },
+          timestamp: new Date().toLocaleTimeString()
+        }
+      }));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="text-center">
+        <h2 className="text-3xl font-bold text-gray-900 mb-2">🔧 API Documentation</h2>
+        <p className="text-gray-600">Complete list of all available API endpoints</p>
+      </div>
+
+      {/* API Base URL */}
+      <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+        <h3 className="font-semibold text-blue-800 mb-2">Base URL:</h3>
+        <code className="text-blue-700 bg-blue-100 px-2 py-1 rounded">{API}</code>
+        <p className="text-blue-600 text-sm mt-2">
+          All endpoints are prefixed with <code>/api</code> for proper routing
+        </p>
+      </div>
+
+      {/* API Categories */}
+      {apiEndpoints.map((category, categoryIndex) => (
+        <div key={categoryIndex} className="bg-white rounded-lg shadow-lg p-6">
+          <h3 className="text-xl font-bold text-gray-900 mb-4">{category.category}</h3>
+          
+          <div className="space-y-4">
+            {category.endpoints.map((endpoint, endpointIndex) => {
+              const key = `${endpoint.method}_${endpoint.path}`;
+              const result = testResults[key];
+              
+              return (
+                <div key={endpointIndex} className="border border-gray-200 rounded-lg p-4">
+                  <div className="flex justify-between items-start mb-2">
+                    <div className="flex items-center space-x-3">
+                      <span className={`px-2 py-1 rounded text-xs font-mono font-bold ${
+                        endpoint.method === 'GET' ? 'bg-green-100 text-green-800' : 'bg-blue-100 text-blue-800'
+                      }`}>
+                        {endpoint.method}
+                      </span>
+                      <code className="text-gray-800 font-mono">{endpoint.path}</code>
+                      {endpoint.auth && (
+                        <span className="px-2 py-1 rounded text-xs bg-yellow-100 text-yellow-800">
+                          🔒 Auth Required
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => testEndpoint(endpoint)}
+                      disabled={loading || (endpoint.auth && !token)}
+                      className={`px-3 py-1 rounded text-xs font-medium transition-colors ${
+                        endpoint.auth && !token
+                          ? 'bg-gray-100 text-gray-400 cursor-not-allowed'
+                          : 'bg-gray-200 hover:bg-gray-300 text-gray-700'
+                      }`}
+                    >
+                      {loading ? 'Testing...' : 'Test'}
+                    </button>
+                  </div>
+                  
+                  <p className="text-gray-700 mb-2">{endpoint.description}</p>
+                  
+                  <div className="text-sm space-y-1">
+                    <div><strong>Parameters:</strong> <code className="text-gray-600">{endpoint.params}</code></div>
+                    <div><strong>Example:</strong> <span className="text-gray-600">{endpoint.example}</span></div>
+                  </div>
+
+                  {/* Test Results */}
+                  {result && (
+                    <div className="mt-3 p-3 rounded-lg bg-gray-50">
+                      <div className="flex justify-between items-center mb-2">
+                        <span className="text-sm font-medium">Test Result:</span>
+                        <div className="flex items-center space-x-2">
+                          <span className={`px-2 py-1 rounded text-xs ${
+                            result.status === 'success' 
+                              ? 'bg-green-100 text-green-800' 
+                              : 'bg-red-100 text-red-800'
+                          }`}>
+                            {result.statusCode}
+                          </span>
+                          <span className="text-xs text-gray-500">{result.timestamp}</span>
+                        </div>
+                      </div>
+                      <pre className="text-xs bg-white p-2 rounded border overflow-x-auto">
+                        {JSON.stringify(result.data, null, 2)}
+                      </pre>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+
+      {/* Additional Information */}
+      <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-6">
+        <h4 className="text-sm font-semibold text-yellow-800 mb-2">📚 Technical Details:</h4>
+        <ul className="text-sm text-yellow-700 space-y-1">
+          <li>• <strong>Authentication:</strong> JWT tokens via Authorization: Bearer header</li>
+          <li>• <strong>Rate Limiting:</strong> Built-in delays to respect stock API limits</li>
+          <li>• <strong>MACD Analysis:</strong> 12-period EMA, 26-period EMA, 9-period Signal Line</li>
+          <li>• <strong>Real-time Monitoring:</strong> Checks watchlist + top 50 S&P stocks every 3 minutes</li>
+          <li>• <strong>Historical Analysis:</strong> Uses actual market data from yfinance API</li>
+          <li>• <strong>Database:</strong> MongoDB for storing users, trades, signals, and stock data</li>
+        </ul>
+      </div>
+
+      {/* System Status */}
+      <div className="bg-green-50 border border-green-200 rounded-lg p-6">
+        <h4 className="text-sm font-semibold text-green-800 mb-2">🚀 System Capabilities:</h4>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-green-700">
+          <div>
+            <strong>Real-time Features:</strong>
+            <ul className="ml-4 mt-1 space-y-1">
+              <li>• MACD signal detection</li>
+              <li>• Portfolio P&L tracking</li>
+              <li>• Continuous monitoring</li>
+              <li>• Live stock data</li>
+            </ul>
+          </div>
+          <div>
+            <strong>Trading Simulation:</strong>
+            <ul className="ml-4 mt-1 space-y-1">
+              <li>• Virtual cash trading</li>
+              <li>• Position management</li>
+              <li>• Trade history</li>
+              <li>• Performance analytics</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const HistoricalAnalysisTab = ({ token }) => {
   const [analysis, setAnalysis] = useState(null);
   const [loading, setLoading] = useState(false);
