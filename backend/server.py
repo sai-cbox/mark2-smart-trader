@@ -656,6 +656,11 @@ async def get_trade_history(current_user: User = Depends(get_current_user)):
     """Get user's trade history"""
     trades = await db.trades.find({"user_id": current_user.id}).sort("timestamp", -1).to_list(100)
     
+    # Clean up ObjectIds from trades
+    for trade in trades:
+        if "_id" in trade:
+            del trade["_id"]
+    
     return {
         "trades": trades,
         "count": len(trades)
