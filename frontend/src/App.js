@@ -26,7 +26,12 @@ const StockCard = ({ stock }) => {
     <div className="bg-white rounded-lg shadow-lg p-6 hover:shadow-xl transition-shadow">
       <div className="flex justify-between items-start mb-4">
         <div>
-          <h3 className="text-xl font-bold text-gray-900">{stock.symbol}</h3>
+          <h3 className="text-xl font-bold text-gray-900 flex items-center">
+            {stock.symbol}
+            {stock.symbol.endsWith('*') && (
+              <span className="ml-2 text-xs bg-orange-100 text-orange-800 px-2 py-1 rounded">EST</span>
+            )}
+          </h3>
           <p className="text-gray-600 text-sm truncate max-w-48">{stock.name}</p>
           {stock.sector && (
             <p className="text-gray-500 text-xs mt-1">{stock.sector}</p>
