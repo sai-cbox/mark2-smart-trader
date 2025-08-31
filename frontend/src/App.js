@@ -134,7 +134,8 @@ const Navigation = ({ activeTab, setActiveTab, onLogout }) => {
     { id: "watchlist", label: "👁️ Watchlist", icon: "👁️" },
     { id: "portfolio", label: "💼 Portfolio", icon: "💼" },
     { id: "trading", label: "💰 Trading", icon: "💰" },
-    { id: "alerts", label: "🔔 Sell Alerts", icon: "🔔" }
+    { id: "alerts", label: "🔔 Sell Alerts", icon: "🔔" },
+    { id: "api", label: "🔧 API Docs", icon: "🔧" }
   ];
 
   return (
