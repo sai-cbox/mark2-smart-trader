@@ -192,7 +192,7 @@ def analyze_stock(symbol: str) -> Optional[Dict[str, Any]]:
         # Calculate technical indicators
         analysis = calculate_technical_indicators(hist)
         
-        if not analysis or analysis['signal_strength'] < 30:  # Only include strong signals
+        if not analysis or analysis['signal_strength'] < 15:  # Include moderate signals
             return None
             
         latest_price = hist['Close'].iloc[-1]
