@@ -930,6 +930,56 @@ async def get_monitoring_status():
         "message": "Continuous monitoring is running" if monitoring_active else "Monitoring is stopped"
     }
 
+@api_router.get("/analysis/historical-week")
+async def get_historical_week_analysis():
+    """Get buy recommendations from last week's historical data (Monday-Friday)"""
+    try:
+        # Calculate last week's dates (Monday to Friday)
+        today = datetime.now()
+        
+        # Find last Monday
+        days_since_monday = today.weekday()  # Monday = 0, Sunday = 6
+        last_monday = today - timedelta(days=days_since_monday + 7)  # Go back to previous week's Monday
+        last_friday = last_monday + timedelta(days=4)  # Friday is 4 days after Monday
+        
+        print(f"📅 Analyzing last week: {last_monday.strftime('%A, %B %d')} to {last_friday.strftime('%A, %B %d')}")
+        
+        # Run historical analysis
+        analysis_result = await analyze_historical_week(last_monday, last_friday)
+        
+        # Store results in database
+        historical_analysis = HistoricalAnalysis(**analysis_result)
+        await db.historical_analysis.insert_one(historical_analysis.dict())
+        
+        return {
+            "week_period": f"{last_monday.strftime('%B %d')} - {last_friday.strftime('%B %d, %Y')}",
+            "week_days": f"{last_monday.strftime('%A')} to {last_friday.strftime('%A')}",
+            "analysis_summary": analysis_result['analysis_summary'],
+            "total_stocks_analyzed": analysis_result['total_stocks_analyzed'],
+            "buy_signals_found": analysis_result['buy_signals_found'],
+            "buy_recommendations": analysis_result['buy_recommendations'],
+            "methodology": "MACD bullish crossover detection (MACD line crosses above Signal line)",
+            "note": "This shows what buy signals would have been generated from actual market data"
+        }
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Historical analysis failed: {str(e)}")
+
+@api_router.get("/trades/history")
+async def get_trade_history(current_user: User = Depends(get_current_user)):
+    """Get user's trade history"""
+    trades = await db.trades.find({"user_id": current_user.id}).sort("timestamp", -1).to_list(100)
+    
+    # Clean up ObjectIds from trades
+    for trade in trades:
+        if "_id" in trade:
+            del trade["_id"]
+    
+    return {
+        "trades": trades,
+        "count": len(trades)
+    }
+
 @api_router.post("/watchlist/manage")
 async def manage_watchlist(request: WatchlistRequest, current_user: User = Depends(get_current_user)):
     """Add or remove stocks from user's watchlist"""
