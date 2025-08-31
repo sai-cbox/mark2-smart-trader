@@ -1081,6 +1081,7 @@ function App() {
       
       <div className="container mx-auto px-4 py-8">
         {activeTab === "recommendations" && <RecommendationsTab token={token} />}
+        {activeTab === "historical" && <HistoricalAnalysisTab token={token} />}
         {activeTab === "watchlist" && <WatchlistTab token={token} />}
         {activeTab === "portfolio" && <PortfolioTab token={token} />}
         {activeTab === "trading" && <TradingTab token={token} />}
