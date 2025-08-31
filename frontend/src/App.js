@@ -334,7 +334,37 @@ const PortfolioTab = ({ token }) => {
   }
 
   if (!portfolio) {
-    return <div className="text-center py-12">Failed to load portfolio</div>;
+    return (
+      <div className="text-center py-12">
+        <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
+          <p className="font-bold">Failed to Load Portfolio</p>
+          <p>Please try refreshing or logging in again.</p>
+        </div>
+        <button
+          onClick={fetchPortfolio}
+          className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition-colors"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  if (portfolio.error) {
+    return (
+      <div className="text-center py-12">
+        <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
+          <p className="font-bold">Portfolio Error</p>
+          <p>{portfolio.error}</p>
+        </div>
+        <button
+          onClick={fetchPortfolio}
+          className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition-colors"
+        >
+          Retry
+        </button>
+      </div>
+    );
   }
 
   return (
