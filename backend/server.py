@@ -266,48 +266,55 @@ async def screen_stocks() -> List[Dict[str, Any]]:
     """Screen stocks for buy signals"""
     print("Starting stock screening...")
     
-    # Use a subset for demo (analyzing 100 stocks instead of 1000 for performance)
-    symbols_to_analyze = EXTENDED_SYMBOLS[:100]
+    # Use top 30 most popular stocks to avoid rate limiting
+    priority_symbols = [
+        'AAPL', 'MSFT', 'GOOGL', 'AMZN', 'NVDA', 'META', 'TSLA', 'AVGO', 'WMT', 'LLY',
+        'JPM', 'V', 'XOM', 'UNH', 'MA', 'ORCL', 'HD', 'PG', 'COST', 'JNJ',
+        'ABBV', 'BAC', 'CRM', 'CVX', 'KO', 'AMD', 'PEP', 'TMO', 'WFC', 'CSCO'
+    ]
     
     loop = asyncio.get_event_loop()
     
-    # Analyze stocks in parallel
-    tasks = []
-    for symbol in symbols_to_analyze:
-        task = loop.run_in_executor(thread_pool, analyze_stock, symbol)
-        tasks.append(task)
-    
-    results = await asyncio.gather(*tasks, return_exceptions=True)
-    
-    # Filter successful results
+    # Analyze stocks sequentially to avoid rate limiting
     valid_results = []
-    for result in results:
-        if isinstance(result, dict) and result is not None:
-            valid_results.append(result)
+    for symbol in priority_symbols:
+        try:
+            result = await loop.run_in_executor(thread_pool, analyze_stock, symbol)
+            if result:
+                valid_results.append(result)
+                print(f"✅ {symbol}: {result['signal_strength']:.1f} signal strength")
+            else:
+                print(f"❌ {symbol}: No buy signals or data unavailable")
+        except Exception as e:
+            print(f"❌ {symbol}: Error - {e}")
+            
+        # Only try to get 15 results to avoid too much rate limiting
+        if len(valid_results) >= 15:
+            break
     
     # Sort by signal strength
     valid_results.sort(key=lambda x: x['signal_strength'], reverse=True)
     
-    print(f"Analyzed {len(symbols_to_analyze)} stocks, found {len(valid_results)} with real buy signals")
+    print(f"Analyzed {len(priority_symbols)} stocks, found {len(valid_results)} with real buy signals")
     
     # If we have very few results (less than 3), add just ONE demo stock for demonstration
     if len(valid_results) < 3:
         demo_stock = {
             'symbol': 'DEMO-EXAMPLE',
-            'name': 'Demo Stock (Sample Data)',
+            'name': 'Demo Stock (Sample Data Only)',
             'price': 145.67,
             'change_percent': 2.3,
             'volume': 1250000,
             'market_cap': 50000000000,
             'pe_ratio': 18.5,
-            'signal_strength': 75.0,
-            'buy_signals': ['Sample Technical Analysis', 'Demo Buy Signal', 'Educational Purpose Only'],
-            'risk_level': 'Medium',
-            'sector': 'Demo',
+            'signal_strength': 35.0,
+            'buy_signals': ['⚠️ Sample Analysis Only', 'Not Real Market Data', 'Demo Purpose'],
+            'risk_level': 'High',
+            'sector': 'Demo/Sample',
             'volatility': 0.25
         }
         valid_results.append(demo_stock)
-        print(f"Added 1 demo stock for demonstration (total: {len(valid_results)})")
+        print(f"⚠️ Added 1 demo stock for demonstration (total: {len(valid_results)})")
     
     return valid_results[:10]  # Return top 10
 
