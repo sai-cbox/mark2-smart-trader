@@ -297,26 +297,42 @@ async def get_stock_data_with_retry(symbol: str, max_retries: int = 3) -> Option
 
 async def monitor_user_watchlists():
     """Monitor all user watchlists and generate signals"""
-    print("🔍 Starting watchlist monitoring...")
+    print("🔍 Starting user watchlist monitoring...")
     
     # Get all users with watchlists
     users = await db.users.find({"watchlist": {"$exists": True, "$ne": []}}).to_list(1000)
     
-    if not users:
+    user_symbols = set()
+    if users:
+        # Collect all unique symbols from all watchlists
+        for user in users:
+            user_symbols.update(user.get('watchlist', []))
+        print(f"👁️ Monitoring {len(user_symbols)} user watchlist symbols for {len(users)} users")
+    else:
         print("📝 No users with watchlists found")
-        return
     
-    # Collect all unique symbols from all watchlists
-    all_symbols = set()
-    for user in users:
-        all_symbols.update(user.get('watchlist', []))
+    return await monitor_stocks(user_symbols, "User Watchlists")
+
+async def monitor_top100_stocks():
+    """Monitor top 100 S&P stocks for buy signals"""
+    print("📈 Starting Top 100 S&P stock monitoring...")
     
-    print(f"📊 Monitoring {len(all_symbols)} unique symbols for {len(users)} users")
+    # Monitor top 50 stocks to avoid excessive rate limiting (can increase gradually)
+    top_symbols = set(TOP_100_STOCKS[:50])
+    print(f"🏆 Monitoring {len(top_symbols)} Top S&P stocks")
+    
+    return await monitor_stocks(top_symbols, "Top S&P 500")
+
+async def monitor_stocks(symbols_set, source_name):
+    """Generic function to monitor a set of stocks and generate signals"""
+    if not symbols_set:
+        print(f"📝 No symbols to monitor for {source_name}")
+        return []
     
     signals_generated = []
     
     # Monitor each symbol
-    for symbol in all_symbols:
+    for symbol in symbols_set:
         try:
             # Get current data
             current_data = await get_stock_data_with_retry(symbol)
@@ -357,18 +373,41 @@ async def monitor_user_watchlists():
                     signals_generated.append({
                         'symbol': symbol,
                         'signal_type': signal_type,
-                        'price': current_data['current_price']
+                        'price': current_data['current_price'],
+                        'source': source_name
                     })
                     
-                    print(f"🚨 {signal_type} signal generated for {symbol} at ${current_data['current_price']:.2f}")
+                    print(f"🚨 {signal_type} signal generated for {symbol} at ${current_data['current_price']:.2f} ({source_name})")
             
             print(f"✅ {symbol}: ${current_data['current_price']:.2f} ({current_data['change_percent']:+.2f}%)")
             
         except Exception as e:
             print(f"❌ Error monitoring {symbol}: {e}")
     
-    print(f"📊 Monitoring complete. Generated {len(signals_generated)} signals")
+    print(f"📊 {source_name} monitoring complete. Generated {len(signals_generated)} signals")
     return signals_generated
+
+async def comprehensive_stock_monitoring():
+    """Monitor both user watchlists AND top 100 S&P stocks"""
+    print("🚀 Starting COMPREHENSIVE stock monitoring...")
+    print("=" * 60)
+    
+    # Monitor user watchlists first (higher priority)
+    watchlist_signals = await monitor_user_watchlists()
+    
+    # Add delay to respect rate limits
+    await asyncio.sleep(2)
+    
+    # Monitor top 100 S&P stocks
+    top100_signals = await monitor_top100_stocks()
+    
+    total_signals = len(watchlist_signals) + len(top100_signals)
+    print(f"🎯 TOTAL SIGNALS GENERATED: {total_signals}")
+    print(f"   • User Watchlists: {len(watchlist_signals)} signals")
+    print(f"   • Top S&P 500: {len(top100_signals)} signals")
+    print("=" * 60)
+    
+    return watchlist_signals + top100_signals
 
 # Global monitoring state
 monitoring_active = False
