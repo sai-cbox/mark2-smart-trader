@@ -576,6 +576,10 @@ async def get_portfolio(current_user: User = Depends(get_current_user)):
     total_profit_loss = 0
     
     for position in positions:
+        # Clean up ObjectId
+        if "_id" in position:
+            del position["_id"]
+            
         # Get current stock price
         stock_data = await db.stocks.find_one({"symbol": position["symbol"]})
         if stock_data:
