@@ -453,8 +453,8 @@ async def stop_continuous_monitoring():
 
 # Legacy function for backward compatibility with scheduler
 async def analyze_all_stocks():
-    """Legacy function - now calls monitor_user_watchlists for compatibility"""
-    return await monitor_user_watchlists()
+    """Legacy function - now calls comprehensive monitoring for compatibility"""
+    return await comprehensive_stock_monitoring()
 
 # Background task scheduler
 def run_scheduled_tasks():
