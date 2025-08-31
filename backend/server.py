@@ -16,7 +16,6 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import ta
 from sklearn.preprocessing import StandardScaler
-import json
 import time
 
 ROOT_DIR = Path(__file__).parent
