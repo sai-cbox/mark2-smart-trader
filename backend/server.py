@@ -128,14 +128,20 @@ def calculate_technical_indicators(df: pd.DataFrame) -> Dict[str, Any]:
         if latest['RSI'] < 30:
             signals.append("RSI Oversold (Bullish)")
             signal_strength += 25
+        elif latest['RSI'] < 40:
+            signals.append("RSI Near Oversold")
+            signal_strength += 15
         elif latest['RSI'] < 50 and prev['RSI'] > 50:
             signals.append("RSI Breaking Below 50")
-            signal_strength += 15
+            signal_strength += 10
             
         # Moving Average signals
         if latest['Close'] > latest['SMA_20'] > latest['SMA_50']:
             signals.append("Price Above MA20 & MA50")
             signal_strength += 20
+        elif latest['Close'] > latest['SMA_20']:
+            signals.append("Price Above MA20")
+            signal_strength += 15
         if latest['SMA_20'] > prev['SMA_20']:
             signals.append("MA20 Rising")
             signal_strength += 10
@@ -144,16 +150,34 @@ def calculate_technical_indicators(df: pd.DataFrame) -> Dict[str, Any]:
         if latest['MACD'] > latest['MACD_signal'] and prev['MACD'] < prev['MACD_signal']:
             signals.append("MACD Bullish Crossover")
             signal_strength += 30
+        elif latest['MACD'] > latest['MACD_signal']:
+            signals.append("MACD Above Signal Line")
+            signal_strength += 15
             
         # Bollinger Bands
         if latest['Close'] < latest['BB_lower']:
             signals.append("Below Lower Bollinger Band")
             signal_strength += 20
+        elif latest['Close'] < latest['BB_lower'] * 1.05:
+            signals.append("Near Lower Bollinger Band")
+            signal_strength += 10
             
         # Volume confirmation
         if 'Volume_SMA' in df.columns and latest['Volume'] > latest['Volume_SMA'] * 1.5:
             signals.append("High Volume Confirmation")
             signal_strength += 15
+        elif 'Volume_SMA' in df.columns and latest['Volume'] > latest['Volume_SMA']:
+            signals.append("Above Average Volume")
+            signal_strength += 10
+            
+        # Price momentum signals
+        price_change_5d = (latest['Close'] / df['Close'].iloc[-6] - 1) * 100 if len(df) > 5 else 0
+        if price_change_5d > 5:
+            signals.append("Strong 5-Day Momentum")
+            signal_strength += 15
+        elif price_change_5d > 2:
+            signals.append("Positive 5-Day Momentum")
+            signal_strength += 10
             
         return {
             'signals': signals,
