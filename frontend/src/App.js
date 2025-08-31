@@ -514,7 +514,263 @@ const TradingTab = ({ token }) => {
   );
 };
 
-const SellAlertsTab = ({ token }) => {
+const WatchlistTab = ({ token }) => {
+  const [watchlist, setWatchlist] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [newSymbol, setNewSymbol] = useState("");
+  const [addingSymbol, setAddingSymbol] = useState(false);
+  const [message, setMessage] = useState("");
+  const [monitoringStatus, setMonitoringStatus] = useState("inactive");
+
+  useEffect(() => {
+    fetchWatchlist();
+    fetchMonitoringStatus();
+  }, []);
+
+  const fetchWatchlist = async () => {
+    try {
+      setLoading(true);
+      const response = await axios.get(`${API}/watchlist`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setWatchlist(response.data.watchlist);
+    } catch (err) {
+      console.error("Error fetching watchlist:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchMonitoringStatus = async () => {
+    try {
+      const response = await axios.get(`${API}/monitoring/status`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setMonitoringStatus(response.data.status);
+    } catch (err) {
+      console.error("Error fetching monitoring status:", err);
+    }
+  };
+
+  const addToWatchlist = async (e) => {
+    e.preventDefault();
+    if (!newSymbol.trim()) return;
+
+    setAddingSymbol(true);
+    setMessage("");
+
+    try {
+      const response = await axios.post(`${API}/watchlist/manage`, {
+        symbol: newSymbol.toUpperCase(),
+        action: "ADD"
+      }, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+
+      setMessage(response.data.message);
+      setNewSymbol("");
+      fetchWatchlist();
+    } catch (err) {
+      setMessage(err.response?.data?.detail || "Failed to add symbol");
+    } finally {
+      setAddingSymbol(false);
+    }
+  };
+
+  const removeFromWatchlist = async (symbol) => {
+    try {
+      const response = await axios.post(`${API}/watchlist/manage`, {
+        symbol: symbol,
+        action: "REMOVE"
+      }, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+
+      setMessage(response.data.message);
+      fetchWatchlist();
+    } catch (err) {
+      setMessage(err.response?.data?.detail || "Failed to remove symbol");
+    }
+  };
+
+  const toggleMonitoring = async () => {
+    try {
+      const endpoint = monitoringStatus === "active" ? "/monitoring/stop" : "/monitoring/start";
+      const response = await axios.post(`${API}${endpoint}`, {}, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+
+      setMessage(response.data.message);
+      setMonitoringStatus(response.data.status);
+    } catch (err) {
+      setMessage("Failed to toggle monitoring");
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex justify-center items-center py-12">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="text-center">
+        <h2 className="text-3xl font-bold text-gray-900 mb-2">👁️ Stock Watchlist</h2>
+        <p className="text-gray-600">Monitor specific stocks for continuous MACD signals</p>
+      </div>
+
+      {/* Monitoring Status & Control */}
+      <div className="bg-white rounded-lg shadow-lg p-6">
+        <div className="flex justify-between items-center">
+          <div>
+            <h3 className="text-lg font-semibold text-gray-900">Continuous Monitoring</h3>
+            <p className="text-sm text-gray-600">
+              Status: <span className={`font-medium ${monitoringStatus === 'active' ? 'text-green-600' : 'text-red-600'}`}>
+                {monitoringStatus === 'active' ? '🟢 Active (Every 2 minutes)' : '🔴 Inactive'}
+              </span>
+            </p>
+          </div>
+          <button
+            onClick={toggleMonitoring}
+            className={`px-6 py-2 rounded-lg font-medium transition-colors ${
+              monitoringStatus === 'active'
+                ? 'bg-red-600 hover:bg-red-700 text-white'
+                : 'bg-green-600 hover:bg-green-700 text-white'
+            }`}
+          >
+            {monitoringStatus === 'active' ? 'Stop Monitoring' : 'Start Monitoring'}
+          </button>
+        </div>
+      </div>
+
+      {/* Add Stock Form */}
+      <div className="bg-white rounded-lg shadow-lg p-6">
+        <h3 className="text-lg font-semibold text-gray-900 mb-4">Add Stock to Watchlist</h3>
+        
+        {message && (
+          <div className={`mb-4 p-3 rounded ${
+            message.includes('Added') || message.includes('started') 
+              ? 'bg-green-100 border border-green-400 text-green-700'
+              : message.includes('Removed') || message.includes('stopped')
+              ? 'bg-yellow-100 border border-yellow-400 text-yellow-700'
+              : 'bg-red-100 border border-red-400 text-red-700'
+          }`}>
+            {message}
+          </div>
+        )}
+
+        <form onSubmit={addToWatchlist} className="flex gap-4">
+          <input
+            type="text"
+            value={newSymbol}
+            onChange={(e) => setNewSymbol(e.target.value.toUpperCase())}
+            placeholder="Enter stock symbol (e.g., AAPL)"
+            className="flex-1 px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+            disabled={addingSymbol}
+          />
+          <button
+            type="submit"
+            disabled={addingSymbol || !newSymbol.trim()}
+            className="px-6 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:bg-blue-400"
+          >
+            {addingSymbol ? "Adding..." : "Add Stock"}
+          </button>
+        </form>
+      </div>
+
+      {/* Watchlist Display */}
+      <div>
+        <div className="flex justify-between items-center mb-4">
+          <h3 className="text-xl font-bold text-gray-900">Your Watchlist ({watchlist.length} stocks)</h3>
+          <button
+            onClick={fetchWatchlist}
+            className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors"
+          >
+            Refresh Data
+          </button>
+        </div>
+
+        {watchlist.length === 0 ? (
+          <div className="text-center py-12 bg-white rounded-lg shadow">
+            <div className="text-gray-500 mb-4">
+              <svg className="mx-auto h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+              </svg>
+            </div>
+            <h3 className="text-lg font-medium text-gray-900 mb-2">No Stocks in Watchlist</h3>
+            <p className="text-gray-500">Add stocks above to start monitoring for MACD signals.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {watchlist.map((stock) => (
+              <div key={stock.symbol} className="bg-white rounded-lg shadow-lg p-6 hover:shadow-xl transition-shadow">
+                <div className="flex justify-between items-start mb-4">
+                  <div>
+                    <h3 className="text-xl font-bold text-gray-900">{stock.symbol}</h3>
+                    <p className="text-gray-600 text-sm">{stock.name}</p>
+                    {stock.sector && (
+                      <p className="text-gray-500 text-xs mt-1">{stock.sector}</p>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => removeFromWatchlist(stock.symbol)}
+                    className="text-red-600 hover:text-red-800 text-sm"
+                    title="Remove from watchlist"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="text-right mb-4">
+                  <p className="text-2xl font-bold text-gray-900">${stock.current_price?.toFixed(2) || 'N/A'}</p>
+                  <p className={`text-sm font-medium ${
+                    (stock.change_percent || 0) >= 0 ? 'text-green-600' : 'text-red-600'
+                  }`}>
+                    {(stock.change_percent || 0) >= 0 ? '+' : ''}{(stock.change_percent || 0).toFixed(2)}%
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <h4 className="text-sm font-semibold text-gray-700">Last Updated:</h4>
+                  <div className="text-xs text-gray-600">
+                    {stock.last_updated ? new Date(stock.last_updated).toLocaleString() : 'No data yet'}
+                  </div>
+                </div>
+
+                <div className="mt-4 pt-4 border-t border-gray-200">
+                  <div className="text-xs text-gray-500">
+                    Volume: {stock.volume ? (stock.volume / 1000000).toFixed(1) + 'M' : 'N/A'}
+                    {stock.market_cap && (
+                      <span className="ml-2">
+                        Mkt Cap: ${(stock.market_cap / 1000000000).toFixed(1)}B
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Instructions */}
+      <div className="bg-blue-50 border border-blue-200 rounded-lg p-6">
+        <h4 className="text-sm font-semibold text-blue-800 mb-2">💡 How it works:</h4>
+        <ul className="text-sm text-blue-700 space-y-1">
+          <li>• Add stocks you want to monitor to your watchlist</li>
+          <li>• Start continuous monitoring to check for MACD signals every 2 minutes</li>
+          <li>• Buy signals appear in the Recommendations tab</li>
+          <li>• Sell signals for owned stocks appear in the Sell Alerts tab</li>
+          <li>• This focuses monitoring on your stocks of interest, avoiding rate limits</li>
+        </ul>
+      </div>
+    </div>
+  );
+};
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
 
