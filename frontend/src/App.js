@@ -205,7 +205,7 @@ const RecommendationsTab = ({ token }) => {
     <div className="space-y-6">
       <div className="text-center">
         <h2 className="text-3xl font-bold text-gray-900 mb-2">📊 Buy Recommendations</h2>
-        <p className="text-gray-600">Stocks with bullish MACD crossover signals</p>
+        <p className="text-gray-600">MACD bullish signals from your watchlist + top S&P 500 stocks</p>
         <button
           onClick={fetchRecommendations}
           className="mt-4 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors"
