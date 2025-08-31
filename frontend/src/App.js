@@ -626,12 +626,18 @@ const WatchlistTab = ({ token }) => {
       <div className="bg-white rounded-lg shadow-lg p-6">
         <div className="flex justify-between items-center">
           <div>
-            <h3 className="text-lg font-semibold text-gray-900">Continuous Monitoring</h3>
+            <h3 className="text-lg font-semibold text-gray-900">Comprehensive Stock Monitoring</h3>
             <p className="text-sm text-gray-600">
               Status: <span className={`font-medium ${monitoringStatus === 'active' ? 'text-green-600' : 'text-red-600'}`}>
-                {monitoringStatus === 'active' ? '🟢 Active (Every 2 minutes)' : '🔴 Inactive'}
+                {monitoringStatus === 'active' ? '🟢 Active (Every 3 minutes)' : '🔴 Inactive'}
               </span>
             </p>
+            {monitoringStatus === 'active' && (
+              <div className="text-xs text-gray-500 mt-1">
+                • Your Watchlist: Personal stock monitoring<br/>
+                • Top 50 S&P Stocks: Market opportunity discovery
+              </div>
+            )}
           </div>
           <button
             onClick={toggleMonitoring}
