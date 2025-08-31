@@ -610,7 +610,7 @@ async def get_sell_alerts(current_user: User = Depends(get_current_user)):
     positions = await db.portfolio.find({"user_id": current_user.id}).to_list(100)
     
     if not positions:
-        return {"sell_alerts": [], "message": "No positions to monitor"}
+        return {"sell_alerts": [], "count": 0, "message": "No positions to monitor"}
     
     owned_symbols = [pos["symbol"] for pos in positions]
     
