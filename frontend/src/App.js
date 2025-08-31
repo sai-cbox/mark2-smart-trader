@@ -765,13 +765,14 @@ const WatchlistTab = ({ token }) => {
 
       {/* Instructions */}
       <div className="bg-blue-50 border border-blue-200 rounded-lg p-6">
-        <h4 className="text-sm font-semibold text-blue-800 mb-2">💡 How it works:</h4>
+        <h4 className="text-sm font-semibold text-blue-800 mb-2">💡 How the Dual Monitoring System Works:</h4>
         <ul className="text-sm text-blue-700 space-y-1">
-          <li>• Add stocks you want to monitor to your watchlist</li>
-          <li>• Start continuous monitoring to check for MACD signals every 2 minutes</li>
-          <li>• Buy signals appear in the Recommendations tab</li>
-          <li>• Sell signals for owned stocks appear in the Sell Alerts tab</li>
-          <li>• This focuses monitoring on your stocks of interest, avoiding rate limits</li>
+          <li>• <strong>Personal Watchlist:</strong> Add stocks you want to monitor personally</li>
+          <li>• <strong>Top S&P 500:</strong> System automatically monitors top 50 S&P stocks for opportunities</li>
+          <li>• <strong>Comprehensive Monitoring:</strong> Checks both your watchlist AND top stocks every 3 minutes</li>
+          <li>• <strong>Buy Signals:</strong> Appear in Recommendations from BOTH sources</li>
+          <li>• <strong>Sell Alerts:</strong> Only for stocks you own, from any source</li>
+          <li>• <strong>Smart Rate Limiting:</strong> Prevents API overload while maximizing coverage</li>
         </ul>
       </div>
     </div>
