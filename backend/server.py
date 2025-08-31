@@ -194,7 +194,7 @@ async def analyze_historical_week(start_date: datetime, end_date: datetime) -> D
             histogram = macd_line - signal_line
             
             # Look for buy signals (MACD crosses above Signal) during the target week
-            week_data = hist[start_date:end_date]
+            week_data = hist[start_date.strftime('%Y-%m-%d'):end_date.strftime('%Y-%m-%d')]
             if len(week_data) < 2:
                 continue
                 
