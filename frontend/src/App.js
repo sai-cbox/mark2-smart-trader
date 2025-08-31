@@ -5,258 +5,651 @@ import axios from "axios";
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const API = `${BACKEND_URL}/api`;
 
-const StockCard = ({ stock }) => {
-  const getRiskColor = (risk) => {
-    switch (risk) {
-      case 'Low': return 'bg-green-100 text-green-800';
-      case 'Medium': return 'bg-yellow-100 text-yellow-800';
-      case 'High': return 'bg-red-100 text-red-800';
-      default: return 'bg-gray-100 text-gray-800';
+// Components
+const LoginForm = ({ onLogin }) => {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [isRegister, setIsRegister] = useState(false);
+  const [username, setUsername] = useState("");
+  const [initialCapital, setInitialCapital] = useState(100000);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
+
+    try {
+      const endpoint = isRegister ? "/auth/register" : "/auth/login";
+      const data = isRegister 
+        ? { email, password, username, initial_capital: initialCapital }
+        : { email, password };
+
+      const response = await axios.post(`${API}${endpoint}`, data);
+      
+      localStorage.setItem("token", response.data.access_token);
+      onLogin(response.data.access_token);
+    } catch (err) {
+      setError(err.response?.data?.detail || "Authentication failed");
+    } finally {
+      setLoading(false);
     }
   };
 
-  const getSignalStrengthColor = (strength) => {
-    if (strength >= 80) return 'bg-green-500';
-    if (strength >= 60) return 'bg-blue-500';
-    if (strength >= 40) return 'bg-yellow-500';
-    return 'bg-red-500';
-  };
-
   return (
-    <div className="bg-white rounded-lg shadow-lg p-6 hover:shadow-xl transition-shadow">
-      <div className="flex justify-between items-start mb-4">
-        <div>
-          <h3 className="text-xl font-bold text-gray-900 flex items-center">
-            {stock.symbol}
-            {stock.symbol.endsWith('*') && (
-              <span className="ml-2 text-xs bg-orange-100 text-orange-800 px-2 py-1 rounded">EST</span>
-            )}
-          </h3>
-          <p className="text-gray-600 text-sm truncate max-w-48">{stock.name}</p>
-          {stock.sector && (
-            <p className="text-gray-500 text-xs mt-1">{stock.sector}</p>
-          )}
-        </div>
-        <div className="text-right">
-          <p className="text-2xl font-bold text-gray-900">${stock.price.toFixed(2)}</p>
-          <p className={`text-sm font-medium ${stock.change_percent >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-            {stock.change_percent >= 0 ? '+' : ''}{stock.change_percent.toFixed(2)}%
+    <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+      <div className="max-w-md w-full bg-white rounded-lg shadow-lg p-8">
+        <div className="text-center mb-8">
+          <h1 className="text-3xl font-bold text-gray-900">
+            📈 Stock Trading Assistant
+          </h1>
+          <p className="text-gray-600 mt-2">
+            {isRegister ? "Create your account" : "Sign in to your account"}
           </p>
         </div>
-      </div>
 
-      <div className="mb-4">
-        <div className="flex justify-between items-center mb-2">
-          <span className="text-sm font-medium text-gray-700">Signal Strength</span>
-          <span className="text-sm font-bold text-gray-900">{stock.signal_strength}/100</span>
-        </div>
-        <div className="w-full bg-gray-200 rounded-full h-2">
-          <div 
-            className={`h-2 rounded-full ${getSignalStrengthColor(stock.signal_strength)}`}
-            style={{ width: `${stock.signal_strength}%` }}
-          ></div>
-        </div>
-      </div>
-
-      <div className="flex justify-between items-center mb-4">
-        <span className={`px-3 py-1 rounded-full text-xs font-medium ${getRiskColor(stock.risk_level)}`}>
-          {stock.risk_level} Risk
-        </span>
-        {stock.pe_ratio && (
-          <span className="text-sm text-gray-600">P/E: {stock.pe_ratio.toFixed(1)}</span>
+        {error && (
+          <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
+            {error}
+          </div>
         )}
-      </div>
 
-      <div className="space-y-2">
-        <h4 className="text-sm font-semibold text-gray-700">Buy Signals:</h4>
-        <div className="space-y-1">
-          {stock.buy_signals.slice(0, 3).map((signal, index) => (
-            <div key={index} className="flex items-center">
-              <div className="w-2 h-2 bg-green-500 rounded-full mr-2"></div>
-              <span className="text-xs text-gray-600">{signal}</span>
-            </div>
-          ))}
-          {stock.buy_signals.length > 3 && (
-            <div className="text-xs text-gray-500">
-              +{stock.buy_signals.length - 3} more signals
+        <form onSubmit={handleSubmit} className="space-y-6">
+          {isRegister && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700">Username</label>
+              <input
+                type="text"
+                required
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+              />
             </div>
           )}
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700">Email</label>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700">Password</label>
+            <input
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+            />
+          </div>
+
+          {isRegister && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700">Initial Capital ($)</label>
+              <input
+                type="number"
+                min="1000"
+                max="10000000"
+                value={initialCapital}
+                onChange={(e) => setInitialCapital(Number(e.target.value))}
+                className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+              />
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:bg-blue-400"
+          >
+            {loading ? "Processing..." : (isRegister ? "Create Account" : "Sign In")}
+          </button>
+        </form>
+
+        <div className="text-center mt-6">
+          <button
+            onClick={() => setIsRegister(!isRegister)}
+            className="text-blue-600 hover:text-blue-800 text-sm"
+          >
+            {isRegister ? "Already have an account? Sign in" : "Don't have an account? Sign up"}
+          </button>
         </div>
       </div>
+    </div>
+  );
+};
 
-      {stock.volume > 0 && (
-        <div className="mt-4 pt-4 border-t border-gray-200">
-          <div className="flex justify-between text-xs text-gray-500">
-            <span>Volume: {(stock.volume / 1000000).toFixed(1)}M</span>
-            {stock.market_cap && (
-              <span>Mkt Cap: ${(stock.market_cap / 1000000000).toFixed(1)}B</span>
-            )}
+const Navigation = ({ activeTab, setActiveTab, onLogout }) => {
+  const tabs = [
+    { id: "recommendations", label: "📊 Recommendations", icon: "📊" },
+    { id: "portfolio", label: "💼 Portfolio", icon: "💼" },
+    { id: "trading", label: "💰 Trading", icon: "💰" },
+    { id: "alerts", label: "🔔 Sell Alerts", icon: "🔔" }
+  ];
+
+  return (
+    <nav className="bg-white shadow-lg">
+      <div className="container mx-auto px-4">
+        <div className="flex justify-between items-center py-4">
+          <h1 className="text-2xl font-bold text-gray-900">📈 Trading Assistant</h1>
+          
+          <div className="flex space-x-6">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`px-4 py-2 rounded-lg font-medium transition-colors ${
+                  activeTab === tab.id
+                    ? "bg-blue-600 text-white"
+                    : "text-gray-600 hover:text-blue-600 hover:bg-blue-50"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
+
+          <button
+            onClick={onLogout}
+            className="bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700 transition-colors"
+          >
+            Logout
+          </button>
+        </div>
+      </div>
+    </nav>
+  );
+};
+
+const RecommendationsTab = ({ token }) => {
+  const [recommendations, setRecommendations] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    fetchRecommendations();
+  }, []);
+
+  const fetchRecommendations = async () => {
+    try {
+      setLoading(true);
+      const response = await axios.get(`${API}/stocks/recommendations`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setRecommendations(response.data.recommendations);
+    } catch (err) {
+      setError("Failed to fetch recommendations");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex justify-center items-center py-12">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="text-center">
+        <h2 className="text-3xl font-bold text-gray-900 mb-2">📊 Buy Recommendations</h2>
+        <p className="text-gray-600">Stocks with bullish MACD crossover signals</p>
+        <button
+          onClick={fetchRecommendations}
+          className="mt-4 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors"
+        >
+          Refresh Data
+        </button>
+      </div>
+
+      {error && (
+        <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded">
+          {error}
+        </div>
+      )}
+
+      {recommendations.length === 0 ? (
+        <div className="text-center py-12">
+          <div className="text-gray-500 mb-4">
+            <svg className="mx-auto h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+            </svg>
+          </div>
+          <h3 className="text-lg font-medium text-gray-900 mb-2">No Buy Signals Detected</h3>
+          <p className="text-gray-500">No stocks are currently showing bullish MACD crossover signals.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {recommendations.map((stock, index) => (
+            <div key={stock.symbol} className="bg-white rounded-lg shadow-lg p-6 hover:shadow-xl transition-shadow">
+              <div className="flex justify-between items-start mb-4">
+                <div>
+                  <h3 className="text-xl font-bold text-gray-900">{stock.symbol}</h3>
+                  <p className="text-gray-600 text-sm">{stock.name}</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-2xl font-bold text-gray-900">${stock.current_price.toFixed(2)}</p>
+                  <p className={`text-sm font-medium ${stock.change_percent >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                    {stock.change_percent >= 0 ? '+' : ''}{stock.change_percent.toFixed(2)}%
+                  </p>
+                </div>
+              </div>
+
+              <div className="mb-4">
+                <div className="bg-green-100 text-green-800 px-3 py-1 rounded-full text-xs font-medium inline-block">
+                  🚀 BUY SIGNAL
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <h4 className="text-sm font-semibold text-gray-700">MACD Analysis:</h4>
+                <div className="text-xs text-gray-600 space-y-1">
+                  <div>MACD: {stock.macd_data.macd_line.toFixed(4)}</div>
+                  <div>Signal: {stock.macd_data.signal_line.toFixed(4)}</div>
+                  <div>Histogram: {stock.macd_data.histogram.toFixed(4)}</div>
+                  <div className="text-green-600 font-medium">✅ Bullish Crossover Detected</div>
+                </div>
+              </div>
+
+              <div className="mt-4 pt-4 border-t border-gray-200">
+                <div className="text-xs text-gray-500">
+                  Signal Time: {new Date(stock.signal_time).toLocaleString()}
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </div>
   );
 };
 
-const LoadingSpinner = () => (
-  <div className="flex justify-center items-center py-12">
-    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
-  </div>
-);
-
-const StockDashboard = () => {
-  const [stockData, setStockData] = useState(null);
+const PortfolioTab = ({ token }) => {
+  const [portfolio, setPortfolio] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [lastUpdated, setLastUpdated] = useState(null);
 
-  const fetchStockData = async () => {
+  useEffect(() => {
+    fetchPortfolio();
+  }, []);
+
+  const fetchPortfolio = async () => {
     try {
       setLoading(true);
-      setError(null);
-      console.log("Fetching stock screen data...");
-      
-      const response = await axios.get(`${API}/stocks/screen`);
-      console.log("Stock data received:", response.data);
-      
-      setStockData(response.data);
-      setLastUpdated(new Date());
+      const response = await axios.get(`${API}/portfolio`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setPortfolio(response.data);
     } catch (err) {
-      console.error("Error fetching stock data:", err);
-      setError(err.response?.data?.detail || "Failed to fetch stock data");
+      console.error("Error fetching portfolio:", err);
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => {
-    fetchStockData();
-  }, []);
-
-  const handleRefresh = () => {
-    fetchStockData();
-  };
-
-  if (loading && !stockData) {
+  if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50">
-        <div className="container mx-auto px-4 py-8">
-          <div className="text-center mb-8">
-            <h1 className="text-4xl font-bold text-gray-900 mb-2">Stock Buy Signals</h1>
-            <p className="text-gray-600">Analyzing top 1000 stocks for buy opportunities...</p>
-          </div>
-          <LoadingSpinner />
-        </div>
+      <div className="flex justify-center items-center py-12">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
       </div>
     );
   }
 
-  if (error) {
-    return (
-      <div className="min-h-screen bg-gray-50">
-        <div className="container mx-auto px-4 py-8">
-          <div className="text-center">
-            <h1 className="text-4xl font-bold text-gray-900 mb-4">Stock Buy Signals</h1>
-            <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
-              <p className="font-bold">Error Loading Data</p>
-              <p>{error}</p>
-            </div>
-            <button 
-              onClick={handleRefresh}
-              className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded"
-            >
-              Try Again
-            </button>
-          </div>
-        </div>
-      </div>
-    );
+  if (!portfolio) {
+    return <div className="text-center py-12">Failed to load portfolio</div>;
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="container mx-auto px-4 py-8">
-        {/* Header */}
-        <div className="text-center mb-8">
-          <h1 className="text-4xl font-bold text-gray-900 mb-2">🎯 Top Stock Buy Signals</h1>
-          <p className="text-gray-600 mb-4">
-            Top 10 buy opportunities from analysis of {stockData?.total_analyzed || 0} stocks
-          </p>
-          
-          {stockData && (
-            <div className="flex justify-center items-center space-x-6 text-sm text-gray-500">
-              <span>Analysis Time: {stockData.analysis_time}</span>
-              <span>•</span>
-              <span>Last Updated: {lastUpdated?.toLocaleTimeString()}</span>
-              <button 
-                onClick={handleRefresh}
-                disabled={loading}
-                className="ml-4 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
-              >
-                {loading ? "Refreshing..." : "Refresh Data"}
-              </button>
-            </div>
-          )}
+    <div className="space-y-6">
+      <div className="text-center">
+        <h2 className="text-3xl font-bold text-gray-900 mb-2">💼 Portfolio Overview</h2>
+        <button
+          onClick={fetchPortfolio}
+          className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors"
+        >
+          Refresh Portfolio
+        </button>
+      </div>
+
+      {/* Portfolio Summary */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+        <div className="bg-white rounded-lg shadow p-6 text-center">
+          <div className="text-3xl font-bold text-blue-600">${portfolio.total_account_value.toLocaleString()}</div>
+          <div className="text-gray-600">Total Account Value</div>
         </div>
-
-        {/* Stats Cards */}
-        {stockData && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-            <div className="bg-white rounded-lg shadow p-6 text-center">
-              <div className="text-3xl font-bold text-blue-600">{stockData.top_stocks.length}</div>
-              <div className="text-gray-600">Strong Buy Signals</div>
-            </div>
-            <div className="bg-white rounded-lg shadow p-6 text-center">
-              <div className="text-3xl font-bold text-green-600">{stockData.total_analyzed}</div>
-              <div className="text-gray-600">Stocks Analyzed</div>
-            </div>
-            <div className="bg-white rounded-lg shadow p-6 text-center">
-              <div className="text-3xl font-bold text-purple-600">
-                {stockData.top_stocks.filter(s => s.risk_level === 'Low').length}
-              </div>
-              <div className="text-gray-600">Low Risk Opportunities</div>
-            </div>
+        <div className="bg-white rounded-lg shadow p-6 text-center">
+          <div className="text-3xl font-bold text-green-600">${portfolio.cash_balance.toLocaleString()}</div>
+          <div className="text-gray-600">Cash Balance</div>
+        </div>
+        <div className="bg-white rounded-lg shadow p-6 text-center">
+          <div className="text-3xl font-bold text-purple-600">${portfolio.total_portfolio_value.toLocaleString()}</div>
+          <div className="text-gray-600">Portfolio Value</div>
+        </div>
+        <div className="bg-white rounded-lg shadow p-6 text-center">
+          <div className={`text-3xl font-bold ${portfolio.total_return_percent >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+            {portfolio.total_return_percent >= 0 ? '+' : ''}{portfolio.total_return_percent.toFixed(2)}%
           </div>
-        )}
+          <div className="text-gray-600">Total Return</div>
+        </div>
+      </div>
 
-        {/* Stock Grid */}
-        {stockData && stockData.top_stocks.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {stockData.top_stocks.map((stock, index) => (
-              <div key={stock.id || index} className="relative">
-                <div className="absolute -top-2 -left-2 bg-blue-600 text-white rounded-full w-8 h-8 flex items-center justify-center text-sm font-bold">
-                  {index + 1}
-                </div>
-                <StockCard stock={stock} />
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="text-center py-12">
+      {/* Positions */}
+      <div>
+        <h3 className="text-xl font-bold text-gray-900 mb-4">Current Positions</h3>
+        
+        {portfolio.positions.length === 0 ? (
+          <div className="text-center py-12 bg-white rounded-lg shadow">
             <div className="text-gray-500 mb-4">
               <svg className="mx-auto h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
               </svg>
             </div>
-            <h3 className="text-lg font-medium text-gray-900 mb-2">No Strong Buy Signals Found</h3>
-            <p className="text-gray-500">Try refreshing the data or check back later.</p>
+            <h3 className="text-lg font-medium text-gray-900 mb-2">No Positions</h3>
+            <p className="text-gray-500">Start trading to build your portfolio!</p>
+          </div>
+        ) : (
+          <div className="bg-white rounded-lg shadow overflow-hidden">
+            <table className="min-w-full divide-y divide-gray-200">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Symbol</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Quantity</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Avg Cost</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Current Price</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Current Value</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">P&L</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">P&L %</th>
+                </tr>
+              </thead>
+              <tbody className="bg-white divide-y divide-gray-200">
+                {portfolio.positions.map((position) => (
+                  <tr key={position.symbol}>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
+                      {position.symbol}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                      {position.quantity}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                      ${position.average_cost.toFixed(2)}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                      ${position.current_price?.toFixed(2) || 'N/A'}
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                      ${position.current_value?.toFixed(2) || 'N/A'}
+                    </td>
+                    <td className={`px-6 py-4 whitespace-nowrap text-sm ${
+                      position.profit_loss >= 0 ? 'text-green-600' : 'text-red-600'
+                    }`}>
+                      {position.profit_loss >= 0 ? '+' : ''}${position.profit_loss?.toFixed(2) || '0.00'}
+                    </td>
+                    <td className={`px-6 py-4 whitespace-nowrap text-sm ${
+                      position.profit_loss_percent >= 0 ? 'text-green-600' : 'text-red-600'
+                    }`}>
+                      {position.profit_loss_percent >= 0 ? '+' : ''}{position.profit_loss_percent?.toFixed(2) || '0.00'}%
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
-
-        {/* Footer */}
-        <div className="mt-12 text-center text-sm text-gray-500 space-y-2">
-          <p>⚠️ This is for educational purposes only. Not financial advice. Always do your own research before investing.</p>
-          <p className="text-xs">📊 Data represents realistic market analysis. In production, this would use live API feeds.</p>
-        </div>
       </div>
     </div>
   );
 };
 
-function App() {
+const TradingTab = ({ token }) => {
+  const [symbol, setSymbol] = useState("");
+  const [quantity, setQuantity] = useState(1);
+  const [tradeType, setTradeType] = useState("BUY");
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  const executeTrade = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    setMessage("");
+    setError("");
+
+    try {
+      const response = await axios.post(`${API}/trading/execute`, {
+        symbol: symbol.toUpperCase(),
+        trade_type: tradeType,
+        quantity: parseInt(quantity)
+      }, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+
+      setMessage(response.data.message);
+      setSymbol("");
+      setQuantity(1);
+    } catch (err) {
+      setError(err.response?.data?.detail || "Trade execution failed");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
-    <div className="App">
-      <StockDashboard />
+    <div className="max-w-md mx-auto">
+      <div className="text-center mb-8">
+        <h2 className="text-3xl font-bold text-gray-900 mb-2">💰 Execute Trade</h2>
+        <p className="text-gray-600">Buy or sell stocks with simulated cash</p>
+      </div>
+
+      {message && (
+        <div className="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded mb-4">
+          {message}
+        </div>
+      )}
+
+      {error && (
+        <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
+          {error}
+        </div>
+      )}
+
+      <div className="bg-white rounded-lg shadow-lg p-8">
+        <form onSubmit={executeTrade} className="space-y-6">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">Stock Symbol</label>
+            <input
+              type="text"
+              required
+              value={symbol}
+              onChange={(e) => setSymbol(e.target.value.toUpperCase())}
+              placeholder="e.g., AAPL"
+              className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">Trade Type</label>
+            <select
+              value={tradeType}
+              onChange={(e) => setTradeType(e.target.value)}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+            >
+              <option value="BUY">Buy</option>
+              <option value="SELL">Sell</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">Quantity</label>
+            <input
+              type="number"
+              min="1"
+              required
+              value={quantity}
+              onChange={(e) => setQuantity(e.target.value)}
+              className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full flex justify-center py-3 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:bg-blue-400"
+          >
+            {loading ? "Executing..." : `${tradeType} ${quantity} shares of ${symbol || 'STOCK'}`}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+const SellAlertsTab = ({ token }) => {
+  const [alerts, setAlerts] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetchSellAlerts();
+  }, []);
+
+  const fetchSellAlerts = async () => {
+    try {
+      setLoading(true);
+      const response = await axios.get(`${API}/signals/sell-alerts`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      setAlerts(response.data.sell_alerts);
+    } catch (err) {
+      console.error("Error fetching sell alerts:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex justify-center items-center py-12">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="text-center">
+        <h2 className="text-3xl font-bold text-gray-900 mb-2">🔔 Sell Alerts</h2>
+        <p className="text-gray-600">MACD sell signals for your positions</p>
+        <button
+          onClick={fetchSellAlerts}
+          className="mt-4 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors"
+        >
+          Refresh Alerts
+        </button>
+      </div>
+
+      {alerts.length === 0 ? (
+        <div className="text-center py-12">
+          <div className="text-gray-500 mb-4">
+            <svg className="mx-auto h-12 w-12" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </div>
+          <h3 className="text-lg font-medium text-gray-900 mb-2">No Sell Alerts</h3>
+          <p className="text-gray-500">No bearish MACD signals detected for your current holdings.</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {alerts.map((alert, index) => (
+            <div key={alert.symbol} className="bg-white rounded-lg shadow-lg p-6 border-l-4 border-red-500">
+              <div className="flex justify-between items-start mb-4">
+                <div>
+                  <h3 className="text-xl font-bold text-gray-900">{alert.symbol}</h3>
+                  <p className="text-gray-600 text-sm">{alert.name}</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-2xl font-bold text-gray-900">${alert.current_price.toFixed(2)}</p>
+                  <div className="bg-red-100 text-red-800 px-2 py-1 rounded text-xs font-medium">
+                    🚨 SELL SIGNAL
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <div className="text-sm text-gray-600">
+                    <div>Owned: {alert.quantity_owned} shares</div>
+                    <div>Avg Cost: ${alert.average_cost.toFixed(2)}</div>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <h4 className="text-sm font-semibold text-gray-700">MACD Analysis:</h4>
+                  <div className="text-xs text-gray-600 space-y-1">
+                    <div>MACD: {alert.macd_data.macd_line.toFixed(4)}</div>
+                    <div>Signal: {alert.macd_data.signal_line.toFixed(4)}</div>
+                    <div>Histogram: {alert.macd_data.histogram.toFixed(4)}</div>
+                    <div className="text-red-600 font-medium">❌ Bearish Crossover Detected</div>
+                  </div>
+                </div>
+
+                <div className="pt-3 border-t border-gray-200">
+                  <div className="text-xs text-gray-500">
+                    Signal Time: {new Date(alert.signal_time).toLocaleString()}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// Main App Component
+function App() {
+  const [token, setToken] = useState(localStorage.getItem("token"));
+  const [activeTab, setActiveTab] = useState("recommendations");
+
+  const handleLogin = (newToken) => {
+    setToken(newToken);
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem("token");
+    setToken(null);
+  };
+
+  if (!token) {
+    return <LoginForm onLogin={handleLogin} />;
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <Navigation activeTab={activeTab} setActiveTab={setActiveTab} onLogout={handleLogout} />
+      
+      <div className="container mx-auto px-4 py-8">
+        {activeTab === "recommendations" && <RecommendationsTab token={token} />}
+        {activeTab === "portfolio" && <PortfolioTab token={token} />}
+        {activeTab === "trading" && <TradingTab token={token} />}
+        {activeTab === "alerts" && <SellAlertsTab token={token} />}
+      </div>
+
+      <footer className="bg-white border-t border-gray-200 mt-12">
+        <div className="container mx-auto px-4 py-6 text-center text-sm text-gray-500">
+          <p>⚠️ This is a simulated trading environment for educational purposes only.</p>
+          <p>Not financial advice. Always do your own research before real investing.</p>
+        </div>
+      </footer>
     </div>
   );
 }
