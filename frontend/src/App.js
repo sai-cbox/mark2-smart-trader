@@ -130,6 +130,7 @@ const LoginForm = ({ onLogin }) => {
 const Navigation = ({ activeTab, setActiveTab, onLogout }) => {
   const tabs = [
     { id: "recommendations", label: "📊 Recommendations", icon: "📊" },
+    { id: "watchlist", label: "👁️ Watchlist", icon: "👁️" },
     { id: "portfolio", label: "💼 Portfolio", icon: "💼" },
     { id: "trading", label: "💰 Trading", icon: "💰" },
     { id: "alerts", label: "🔔 Sell Alerts", icon: "🔔" }
