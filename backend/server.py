@@ -603,7 +603,177 @@ scheduler_thread.start()
 # API Routes
 @api_router.get("/")
 async def root():
-    return {"message": "Stock Trading Assistant API Ready"}
+    return {"message": "Stock Trading Assistant API Ready", "version": "1.0.0", "documentation": "/api/docs"}
+
+@api_router.get("/docs")
+async def get_api_documentation():
+    """Get comprehensive API documentation with all available endpoints"""
+    return {
+        "api_name": "Stock Trading Assistant API",
+        "version": "1.0.0",
+        "description": "MACD-based stock analysis and trading simulation platform",
+        "base_url": "/api",
+        "authentication": "JWT Bearer tokens",
+        "endpoints": {
+            "authentication": [
+                {
+                    "method": "POST",
+                    "path": "/auth/register",
+                    "description": "Register a new user account",
+                    "parameters": {
+                        "email": "string (required)",
+                        "username": "string (required)", 
+                        "password": "string (required)",
+                        "initial_capital": "float (optional, default: 100000)"
+                    },
+                    "auth_required": False,
+                    "response": "JWT token"
+                },
+                {
+                    "method": "POST", 
+                    "path": "/auth/login",
+                    "description": "Login to existing account",
+                    "parameters": {
+                        "email": "string (required)",
+                        "password": "string (required)"
+                    },
+                    "auth_required": False,
+                    "response": "JWT token"
+                }
+            ],
+            "stock_analysis": [
+                {
+                    "method": "GET",
+                    "path": "/stocks/recommendations", 
+                    "description": "Get current buy recommendations based on MACD signals",
+                    "parameters": {},
+                    "auth_required": False,
+                    "response": "List of stocks with bullish MACD crossovers"
+                },
+                {
+                    "method": "GET",
+                    "path": "/analysis/historical-week",
+                    "description": "Analyze last week's market data for buy signals",
+                    "parameters": {},
+                    "auth_required": False,
+                    "response": "Historical MACD analysis results"
+                },
+                {
+                    "method": "GET",
+                    "path": "/stocks/{symbol}/macd",
+                    "description": "Get MACD data for specific stock",
+                    "parameters": {
+                        "symbol": "string (path parameter, e.g., AAPL)"
+                    },
+                    "auth_required": False,
+                    "response": "MACD indicator data for the symbol"
+                }
+            ],
+            "watchlist": [
+                {
+                    "method": "GET",
+                    "path": "/watchlist",
+                    "description": "Get user's watchlist with current stock data",
+                    "parameters": {},
+                    "auth_required": True,
+                    "response": "List of user's monitored stocks"
+                },
+                {
+                    "method": "POST",
+                    "path": "/watchlist/manage", 
+                    "description": "Add or remove stocks from watchlist",
+                    "parameters": {
+                        "symbol": "string (required)",
+                        "action": "string (required: ADD or REMOVE)"
+                    },
+                    "auth_required": True,
+                    "response": "Updated watchlist"
+                }
+            ],
+            "trading": [
+                {
+                    "method": "GET",
+                    "path": "/portfolio",
+                    "description": "Get user's portfolio with P&L calculations", 
+                    "parameters": {},
+                    "auth_required": True,
+                    "response": "Portfolio positions and performance"
+                },
+                {
+                    "method": "POST",
+                    "path": "/trading/execute",
+                    "description": "Execute buy or sell orders with virtual cash",
+                    "parameters": {
+                        "symbol": "string (required)",
+                        "trade_type": "string (required: BUY or SELL)",
+                        "quantity": "integer (required)"
+                    },
+                    "auth_required": True,
+                    "response": "Trade execution confirmation"
+                },
+                {
+                    "method": "GET", 
+                    "path": "/trades/history",
+                    "description": "Get user's complete trade history",
+                    "parameters": {},
+                    "auth_required": True,
+                    "response": "List of all user trades"
+                }
+            ],
+            "alerts": [
+                {
+                    "method": "GET",
+                    "path": "/signals/sell-alerts",
+                    "description": "Get sell signals for user's owned stocks",
+                    "parameters": {},
+                    "auth_required": True,
+                    "response": "MACD bearish crossovers for portfolio"
+                }
+            ],
+            "monitoring": [
+                {
+                    "method": "POST",
+                    "path": "/monitoring/start",
+                    "description": "Start continuous stock monitoring",
+                    "parameters": {},
+                    "auth_required": False,
+                    "response": "Monitoring status confirmation"
+                },
+                {
+                    "method": "POST",
+                    "path": "/monitoring/stop", 
+                    "description": "Stop continuous monitoring",
+                    "parameters": {},
+                    "auth_required": False,
+                    "response": "Monitoring status confirmation"
+                },
+                {
+                    "method": "GET",
+                    "path": "/monitoring/status",
+                    "description": "Check current monitoring status",
+                    "parameters": {},
+                    "auth_required": False,
+                    "response": "Current monitoring state"
+                }
+            ]
+        },
+        "technical_details": {
+            "macd_settings": {
+                "fast_ema": 12,
+                "slow_ema": 26,
+                "signal_ema": 9
+            },
+            "monitoring_frequency": "Every 3 minutes",
+            "stocks_monitored": "User watchlists + Top 50 S&P 500",
+            "data_source": "Yahoo Finance via yfinance",
+            "database": "MongoDB",
+            "authentication": "JWT with bcrypt password hashing"
+        },
+        "rate_limits": {
+            "stock_data": "Exponential backoff with delays",
+            "api_calls": "Built-in rate limiting for external APIs"
+        }
+    }
 
 @api_router.post("/auth/register", response_model=Token)
 async def register(user_data: UserCreate):
