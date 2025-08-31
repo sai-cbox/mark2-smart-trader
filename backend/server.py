@@ -142,6 +142,131 @@ class Portfolio(BaseModel):
     profit_loss_percent: float
     last_updated: datetime = Field(default_factory=datetime.utcnow)
 
+class HistoricalAnalysis(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    week_start: datetime
+    week_end: datetime
+    total_stocks_analyzed: int
+    buy_signals_found: int
+    buy_recommendations: List[Dict[str, Any]]
+    analysis_timestamp: datetime = Field(default_factory=datetime.utcnow)
+
+async def analyze_historical_week(start_date: datetime, end_date: datetime) -> Dict[str, Any]:
+    """Analyze historical stock data for a specific week and find buy signals"""
+    print(f"📊 Analyzing historical data from {start_date.strftime('%Y-%m-%d')} to {end_date.strftime('%Y-%m-%d')}")
+    
+    # Use top 50 S&P stocks for analysis
+    symbols_to_analyze = TOP_100_STOCKS[:50]
+    
+    buy_recommendations = []
+    total_analyzed = 0
+    
+    for symbol in symbols_to_analyze:
+        try:
+            print(f"📈 Analyzing {symbol}...")
+            
+            # Get extended historical data (need extra days for MACD calculation)
+            extended_start = start_date - timedelta(days=60)  # Get 60 days before for proper MACD
+            
+            stock = yf.Ticker(symbol)
+            hist = stock.history(start=extended_start, end=end_date + timedelta(days=1))
+            
+            if hist.empty or len(hist) < 35:  # Need sufficient data for MACD
+                print(f"⚠️  {symbol}: Insufficient historical data")
+                continue
+            
+            # Calculate MACD for the entire period
+            prices = hist['Close']
+            if len(prices) < 35:
+                continue
+                
+            # Calculate EMAs
+            ema_12 = prices.ewm(span=12, adjust=False).mean()
+            ema_26 = prices.ewm(span=26, adjust=False).mean()
+            
+            # Calculate MACD line
+            macd_line = ema_12 - ema_26
+            
+            # Calculate Signal line
+            signal_line = macd_line.ewm(span=9, adjust=False).mean()
+            
+            # Calculate Histogram
+            histogram = macd_line - signal_line
+            
+            # Look for buy signals (MACD crosses above Signal) during the target week
+            week_data = hist[start_date:end_date]
+            if len(week_data) < 2:
+                continue
+                
+            # Check each day in the target week for crossovers
+            for i in range(1, len(week_data)):
+                current_date = week_data.index[i]
+                current_idx = hist.index.get_loc(current_date)
+                prev_idx = current_idx - 1
+                
+                if prev_idx < 26:  # Need sufficient data for MACD
+                    continue
+                    
+                current_histogram = histogram.iloc[current_idx]
+                prev_histogram = histogram.iloc[prev_idx]
+                
+                # Buy signal: MACD crosses above Signal line (histogram goes from negative to positive)
+                if prev_histogram < 0 and current_histogram > 0:
+                    current_price = week_data['Close'].iloc[i]
+                    prev_price = week_data['Close'].iloc[i-1] if i > 0 else current_price
+                    change_percent = ((current_price - prev_price) / prev_price) * 100
+                    
+                    # Get stock info
+                    info = stock.info
+                    
+                    buy_recommendation = {
+                        'symbol': symbol,
+                        'name': info.get('longName', symbol),
+                        'signal_date': current_date.strftime('%Y-%m-%d'),
+                        'signal_day': current_date.strftime('%A'),
+                        'price_at_signal': float(current_price),
+                        'change_percent': float(change_percent),
+                        'volume': int(week_data['Volume'].iloc[i]) if not pd.isna(week_data['Volume'].iloc[i]) else 0,
+                        'macd_data': {
+                            'macd_line': float(macd_line.iloc[current_idx]),
+                            'signal_line': float(signal_line.iloc[current_idx]),
+                            'histogram': float(current_histogram),
+                            'ema_12': float(ema_12.iloc[current_idx]),
+                            'ema_26': float(ema_26.iloc[current_idx])
+                        },
+                        'sector': info.get('sector'),
+                        'market_cap': info.get('marketCap')
+                    }
+                    
+                    buy_recommendations.append(buy_recommendation)
+                    print(f"🚨 BUY SIGNAL: {symbol} on {current_date.strftime('%A, %Y-%m-%d')} at ${current_price:.2f}")
+                    break  # Only record first signal in the week
+            
+            total_analyzed += 1
+            
+            # Small delay to respect rate limits
+            await asyncio.sleep(0.3)
+            
+        except Exception as e:
+            print(f"❌ Error analyzing {symbol}: {e}")
+            continue
+    
+    # Sort by signal strength (histogram value)
+    buy_recommendations.sort(key=lambda x: x['macd_data']['histogram'], reverse=True)
+    
+    print(f"📊 Historical Analysis Complete:")
+    print(f"   • Stocks Analyzed: {total_analyzed}")
+    print(f"   • Buy Signals Found: {len(buy_recommendations)}")
+    
+    return {
+        'week_start': start_date,
+        'week_end': end_date,
+        'total_stocks_analyzed': total_analyzed,
+        'buy_signals_found': len(buy_recommendations),
+        'buy_recommendations': buy_recommendations,
+        'analysis_summary': f"Found {len(buy_recommendations)} MACD buy signals from {total_analyzed} stocks analyzed"
+    }
+
 class TradeRequest(BaseModel):
     symbol: str
     trade_type: str  # "BUY" or "SELL"
