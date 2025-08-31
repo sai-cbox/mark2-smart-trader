@@ -1417,6 +1417,7 @@ function App() {
         {activeTab === "portfolio" && <PortfolioTab token={token} />}
         {activeTab === "trading" && <TradingTab token={token} />}
         {activeTab === "alerts" && <SellAlertsTab token={token} />}
+        {activeTab === "api" && <ApiDocumentationTab token={token} />}
       </div>
 
       <footer className="bg-white border-t border-gray-200 mt-12">
