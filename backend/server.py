@@ -743,65 +743,6 @@ async def get_sell_alerts(current_user: User = Depends(get_current_user)):
         "message": f"Sell signals detected for {len(alerts)} of your holdings" if alerts else "No sell signals for your current holdings"
     }
 
-@api_router.post("/watchlist/manage")
-async def manage_watchlist(request: WatchlistRequest, current_user: User = Depends(get_current_user)):
-    """Add or remove stocks from user's watchlist"""
-    symbol = request.symbol.upper()
-    action = request.action.upper()
-    
-    user = await db.users.find_one({"id": current_user.id})
-    current_watchlist = user.get("watchlist", [])
-    
-    if action == "ADD":
-        if symbol not in current_watchlist:
-            current_watchlist.append(symbol)
-            await db.users.update_one(
-                {"id": current_user.id},
-                {"$set": {"watchlist": current_watchlist}}
-            )
-            return {"message": f"Added {symbol} to watchlist", "watchlist": current_watchlist}
-        else:
-            return {"message": f"{symbol} already in watchlist", "watchlist": current_watchlist}
-    
-    elif action == "REMOVE":
-        if symbol in current_watchlist:
-            current_watchlist.remove(symbol)
-            await db.users.update_one(
-                {"id": current_user.id},
-                {"$set": {"watchlist": current_watchlist}}
-            )
-            return {"message": f"Removed {symbol} from watchlist", "watchlist": current_watchlist}
-        else:
-            return {"message": f"{symbol} not in watchlist", "watchlist": current_watchlist}
-    
-    else:
-        raise HTTPException(status_code=400, detail="Action must be ADD or REMOVE")
-
-@api_router.get("/watchlist")
-async def get_watchlist(current_user: User = Depends(get_current_user)):
-    """Get user's watchlist with current stock data"""
-    user = await db.users.find_one({"id": current_user.id})
-    watchlist_symbols = user.get("watchlist", [])
-    
-    if not watchlist_symbols:
-        return {"watchlist": [], "count": 0, "message": "Your watchlist is empty"}
-    
-    watchlist_data = []
-    for symbol in watchlist_symbols:
-        # Get latest stock data
-        stock_data = await db.stocks.find_one({"symbol": symbol})
-        if stock_data:
-            if "_id" in stock_data:
-                del stock_data["_id"]
-            watchlist_data.append(stock_data)
-    
-    return {
-        "watchlist": watchlist_data,
-        "symbols": watchlist_symbols,
-        "count": len(watchlist_symbols),
-        "message": f"Monitoring {len(watchlist_symbols)} stocks"
-    }
-
 @api_router.post("/monitoring/start")
 async def start_monitoring():
     """Start continuous monitoring of all user watchlists"""
