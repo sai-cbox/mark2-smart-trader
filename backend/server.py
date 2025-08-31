@@ -414,25 +414,27 @@ monitoring_active = False
 monitoring_task = None
 
 async def start_continuous_monitoring():
-    """Start continuous monitoring of user watchlists"""
+    """Start continuous monitoring of user watchlists AND top 100 S&P stocks"""
     global monitoring_active, monitoring_task
     
     if monitoring_active:
-        print("📊 Monitoring already active")
+        print("📊 Comprehensive monitoring already active")
         return
     
     monitoring_active = True
-    print("🚀 Starting continuous stock monitoring (every 2 minutes)")
+    print("🚀 Starting COMPREHENSIVE stock monitoring (every 3 minutes)")
+    print("   • User Watchlists: Real-time monitoring")
+    print("   • Top 50 S&P Stocks: Continuous opportunity discovery")
     
     async def monitoring_loop():
         while monitoring_active:
             try:
-                await monitor_user_watchlists()
-                # Wait 2 minutes between monitoring cycles
-                await asyncio.sleep(120)
+                await comprehensive_stock_monitoring()
+                # Wait 3 minutes between monitoring cycles (increased to handle more stocks)
+                await asyncio.sleep(180)
             except Exception as e:
                 print(f"❌ Monitoring error: {e}")
-                await asyncio.sleep(60)  # Wait 1 minute on error
+                await asyncio.sleep(120)  # Wait 2 minutes on error
     
     monitoring_task = asyncio.create_task(monitoring_loop())
 
