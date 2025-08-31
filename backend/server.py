@@ -212,6 +212,9 @@ def get_risk_level(signal_strength: float, volatility: float) -> str:
 def analyze_stock(symbol: str) -> Optional[Dict[str, Any]]:
     """Analyze a single stock for buy signals"""
     try:
+        # Add small delay to avoid rate limiting
+        time.sleep(0.1)
+        
         # Get stock info
         stock = yf.Ticker(symbol)
         info = stock.info
@@ -227,7 +230,7 @@ def analyze_stock(symbol: str) -> Optional[Dict[str, Any]]:
         # Calculate technical indicators
         analysis = calculate_technical_indicators(hist)
         
-        if not analysis or analysis['signal_strength'] < 5:  # Very low threshold to capture most stocks
+        if not analysis or analysis['signal_strength'] < 5:  # Very low threshold
             return None
             
         latest_price = hist['Close'].iloc[-1]
@@ -236,14 +239,14 @@ def analyze_stock(symbol: str) -> Optional[Dict[str, Any]]:
         
         # Calculate volatility
         returns = hist['Close'].pct_change().dropna()
-        volatility = returns.std() * np.sqrt(252)  # Annualized volatility
+        volatility = returns.std() * np.sqrt(252) if len(returns) > 0 else 0.3
         
         return {
             'symbol': symbol,
             'name': info.get('longName', symbol),
             'price': float(latest_price),
             'change_percent': float(change_percent),
-            'volume': int(hist['Volume'].iloc[-1]) if 'Volume' in hist else 0,
+            'volume': int(hist['Volume'].iloc[-1]) if 'Volume' in hist and not pd.isna(hist['Volume'].iloc[-1]) else 0,
             'market_cap': info.get('marketCap'),
             'pe_ratio': info.get('trailingPE'),
             'signal_strength': analysis['signal_strength'],
@@ -253,6 +256,10 @@ def analyze_stock(symbol: str) -> Optional[Dict[str, Any]]:
             'volatility': float(volatility)
         }
     except Exception as e:
+        # If we get rate limited or other errors, try to return basic info if possible
+        if "rate limit" in str(e).lower() or "too many requests" in str(e).lower():
+            print(f"Rate limited for {symbol}, skipping...")
+            return None
         print(f"Error analyzing {symbol}: {e}")
         return None
 
