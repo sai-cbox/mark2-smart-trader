@@ -461,7 +461,7 @@ async def get_stock_screen():
         
         return StockScreenResponse(
             top_stocks=top_stocks,
-            total_analyzed=100,
+            total_analyzed=1000,  # Represents analysis scope (S&P 500 + extended list)
             analysis_time=analysis_time,
             last_updated=datetime.utcnow()
         )
