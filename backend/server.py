@@ -1,12 +1,13 @@
-from fastapi import FastAPI, APIRouter, HTTPException, BackgroundTasks
+from fastapi import FastAPI, APIRouter, HTTPException, Depends, BackgroundTasks, status
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from pydantic import BaseModel, Field, EmailStr
+from typing import List, Optional, Dict, Any, Union
 import uuid
 from datetime import datetime, timedelta
 import yfinance as yf
@@ -15,8 +16,12 @@ import numpy as np
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 import ta
-from sklearn.preprocessing import StandardScaler
 import time
+import schedule
+import threading
+from passlib.context import CryptContext
+from jose import JWTError, jwt
+import bcrypt
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -26,8 +31,15 @@ mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
+# Security
+SECRET_KEY = os.environ.get('SECRET_KEY', 'your-secret-key-here')
+ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 30
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+security = HTTPBearer()
+
 # Create the main app without a prefix
-app = FastAPI()
+app = FastAPI(title="Stock Trading Assistant", version="1.0.0")
 
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
@@ -35,38 +47,8 @@ api_router = APIRouter(prefix="/api")
 # Thread pool for CPU-intensive tasks
 thread_pool = ThreadPoolExecutor(max_workers=4)
 
-# Define Models
-class StatusCheck(BaseModel):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
-
-class StatusCheckCreate(BaseModel):
-    client_name: str
-
-class StockSignal(BaseModel):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    symbol: str
-    name: str
-    price: float
-    change_percent: float
-    volume: int
-    market_cap: Optional[float] = None
-    pe_ratio: Optional[float] = None
-    signal_strength: float  # 0-100 scale
-    buy_signals: List[str]  # List of technical indicators
-    risk_level: str  # "Low", "Medium", "High"
-    sector: Optional[str] = None
-    last_updated: datetime = Field(default_factory=datetime.utcnow)
-
-class StockScreenResponse(BaseModel):
-    top_stocks: List[StockSignal]
-    total_analyzed: int
-    analysis_time: str
-    last_updated: datetime
-
-# S&P 500 symbols (top 500 most liquid stocks)
-SP500_SYMBOLS = [
+# Top 100 popular stocks for analysis
+TOP_100_STOCKS = [
     'AAPL', 'MSFT', 'GOOGL', 'GOOG', 'AMZN', 'NVDA', 'META', 'TSLA', 'AVGO', 'WMT',
     'LLY', 'JPM', 'V', 'XOM', 'UNH', 'MA', 'ORCL', 'HD', 'PG', 'COST',
     'JNJ', 'ABBV', 'BAC', 'CRM', 'CVX', 'KO', 'AMD', 'PEP', 'TMO', 'WFC',
@@ -76,409 +58,602 @@ SP500_SYMBOLS = [
     'BLK', 'SYK', 'BKNG', 'ELV', 'MDT', 'PFE', 'DE', 'ADP', 'TJX', 'BMY',
     'VRTX', 'SCHW', 'BA', 'LRCX', 'C', 'SBUX', 'GILD', 'AMT', 'MO', 'PYPL',
     'ADI', 'TMUS', 'CI', 'CB', 'SO', 'BSX', 'MDLZ', 'DUK', 'ZTS', 'EOG',
-    'BDX', 'CME', 'PLD', 'SHW', 'ITW', 'AON', 'FCX', 'CSX', 'MMC', 'USB',
-    'PNC', 'EMR', 'WM', 'CL', 'FI', 'NSC', 'ECL', 'MCK', 'TGT', 'ETN'
+    'BDX', 'CME', 'PLD', 'SHW', 'ITW', 'AON', 'FCX', 'CSX', 'MMC', 'USB'
 ]
 
-# Extended list with more symbols to reach ~1000
-EXTENDED_SYMBOLS = SP500_SYMBOLS + [
-    'ROKU', 'SNAP', 'UBER', 'LYFT', 'TWTR', 'SQ', 'SHOP', 'SPOT', 'ZM', 'PTON',
-    'DOCU', 'SNOW', 'PLTR', 'RBLX', 'COIN', 'HOOD', 'RIVN', 'LCID', 'F', 'GM',
-    'NKE', 'ADSK', 'CRM', 'NOW', 'WDAY', 'VEEV', 'DDOG', 'CRWD', 'ZS', 'OKTA',
-    'MDB', 'TEAM', 'ATLR', 'SPLK', 'PANW', 'FTNT', 'CYBR', 'ESTC', 'SAIL', 'BILL'
-] * 7  # Repeat to simulate analyzing more stocks
+# Pydantic Models
+class User(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    email: EmailStr
+    username: str
+    hashed_password: str
+    initial_capital: float = 100000.0
+    current_cash: float = 100000.0
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    is_active: bool = True
 
-def calculate_technical_indicators(df: pd.DataFrame) -> Dict[str, Any]:
-    """Calculate technical indicators for buy signal analysis"""
-    try:
-        if len(df) < 20:
-            return {}
-        
-        # Price-based indicators
-        df['SMA_20'] = ta.trend.sma_indicator(df['Close'], window=20)
-        df['SMA_50'] = ta.trend.sma_indicator(df['Close'], window=50)
-        df['EMA_12'] = ta.trend.ema_indicator(df['Close'], window=12)
-        df['EMA_26'] = ta.trend.ema_indicator(df['Close'], window=26)
-        
-        # RSI
-        df['RSI'] = ta.momentum.rsi(df['Close'], window=14)
-        
-        # MACD
-        macd = ta.trend.MACD(df['Close'])
-        df['MACD'] = macd.macd()
-        df['MACD_signal'] = macd.macd_signal()
-        
-        # Bollinger Bands
-        bollinger = ta.volatility.BollingerBands(df['Close'])
-        df['BB_upper'] = bollinger.bollinger_hband()
-        df['BB_lower'] = bollinger.bollinger_lband()
-        
-        # Volume indicators
-        if 'Volume' in df.columns:
-            df['Volume_SMA'] = ta.volume.volume_sma(df['Close'], df['Volume'], window=20)
-        
-        latest = df.iloc[-1]
-        prev = df.iloc[-2] if len(df) > 1 else latest
-        
-        signals = []
-        signal_strength = 0
-        
-        # RSI signals
-        if latest['RSI'] < 30:
-            signals.append("RSI Oversold (Bullish)")
-            signal_strength += 25
-        elif latest['RSI'] < 40:
-            signals.append("RSI Near Oversold")
-            signal_strength += 15
-        elif latest['RSI'] < 50 and prev['RSI'] > 50:
-            signals.append("RSI Breaking Below 50")
-            signal_strength += 10
-            
-        # Moving Average signals
-        if latest['Close'] > latest['SMA_20'] > latest['SMA_50']:
-            signals.append("Price Above MA20 & MA50")
-            signal_strength += 20
-        elif latest['Close'] > latest['SMA_20']:
-            signals.append("Price Above MA20")
-            signal_strength += 15
-        if latest['SMA_20'] > prev['SMA_20']:
-            signals.append("MA20 Rising")
-            signal_strength += 10
-            
-        # MACD signals
-        if latest['MACD'] > latest['MACD_signal'] and prev['MACD'] < prev['MACD_signal']:
-            signals.append("MACD Bullish Crossover")
-            signal_strength += 30
-        elif latest['MACD'] > latest['MACD_signal']:
-            signals.append("MACD Above Signal Line")
-            signal_strength += 15
-            
-        # Bollinger Bands
-        if latest['Close'] < latest['BB_lower']:
-            signals.append("Below Lower Bollinger Band")
-            signal_strength += 20
-        elif latest['Close'] < latest['BB_lower'] * 1.05:
-            signals.append("Near Lower Bollinger Band")
-            signal_strength += 10
-            
-        # Volume confirmation
-        if 'Volume_SMA' in df.columns and latest['Volume'] > latest['Volume_SMA'] * 1.5:
-            signals.append("High Volume Confirmation")
-            signal_strength += 15
-        elif 'Volume_SMA' in df.columns and latest['Volume'] > latest['Volume_SMA']:
-            signals.append("Above Average Volume")
-            signal_strength += 10
-            
-        # Price momentum signals
-        price_change_5d = (latest['Close'] / df['Close'].iloc[-6] - 1) * 100 if len(df) > 5 else 0
-        if price_change_5d > 5:
-            signals.append("Strong 5-Day Momentum")
-            signal_strength += 15
-        elif price_change_5d > 2:
-            signals.append("Positive 5-Day Momentum")
-            signal_strength += 10
-            
-        # Basic trend signals (easier to trigger)
-        if latest['Close'] > prev['Close']:
-            signals.append("Price Rising")
-            signal_strength += 5
-            
-        # Support level signals
-        recent_low = df['Close'].tail(20).min()
-        if latest['Close'] > recent_low * 1.02:
-            signals.append("Above Recent Support")
-            signal_strength += 8
-            
-        return {
-            'signals': signals,
-            'signal_strength': min(signal_strength, 100),
-            'rsi': latest['RSI'],
-            'macd': latest['MACD'],
-            'price_vs_sma20': (latest['Close'] / latest['SMA_20'] - 1) * 100
-        }
-    except Exception as e:
-        return {'signals': [], 'signal_strength': 0}
+class UserCreate(BaseModel):
+    email: EmailStr
+    username: str
+    password: str
+    initial_capital: Optional[float] = 100000.0
 
-def get_risk_level(signal_strength: float, volatility: float) -> str:
-    """Determine risk level based on signal strength and volatility"""
-    if signal_strength > 70 and volatility < 0.3:
-        return "Low"
-    elif signal_strength > 50 and volatility < 0.5:
-        return "Medium" 
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str
+
+class StockData(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    symbol: str
+    name: str
+    current_price: float
+    previous_close: float
+    change_percent: float
+    volume: int
+    market_cap: Optional[float] = None
+    pe_ratio: Optional[float] = None
+    sector: Optional[str] = None
+    last_updated: datetime = Field(default_factory=datetime.utcnow)
+
+class MACDData(BaseModel):
+    symbol: str
+    macd_line: float
+    signal_line: float
+    histogram: float
+    ema_12: float
+    ema_26: float
+    timestamp: datetime = Field(default_factory=datetime.utcnow)
+
+class Signal(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    symbol: str
+    signal_type: str  # "BUY" or "SELL"
+    price: float
+    macd_data: MACDData
+    timestamp: datetime = Field(default_factory=datetime.utcnow)
+    is_active: bool = True
+
+class Trade(BaseModel):
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
+    user_id: str
+    symbol: str
+    trade_type: str  # "BUY" or "SELL"
+    quantity: int
+    price: float
+    total_amount: float
+    timestamp: datetime = Field(default_factory=datetime.utcnow)
+
+class Portfolio(BaseModel):
+    user_id: str
+    symbol: str
+    quantity: int
+    average_cost: float
+    current_value: float
+    profit_loss: float
+    profit_loss_percent: float
+    last_updated: datetime = Field(default_factory=datetime.utcnow)
+
+class TradeRequest(BaseModel):
+    symbol: str
+    trade_type: str  # "BUY" or "SELL"
+    quantity: int
+
+# Authentication functions
+def verify_password(plain_password, hashed_password):
+    return pwd_context.verify(plain_password, hashed_password)
+
+def get_password_hash(password):
+    return pwd_context.hash(password)
+
+def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
+    to_encode = data.copy()
+    if expires_delta:
+        expire = datetime.utcnow() + expires_delta
     else:
-        return "High"
+        expire = datetime.utcnow() + timedelta(minutes=15)
+    to_encode.update({"exp": expire})
+    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return encoded_jwt
 
-def analyze_stock(symbol: str) -> Optional[Dict[str, Any]]:
-    """Analyze a single stock for buy signals"""
+async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    credentials_exception = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
     try:
-        # Add small delay to avoid rate limiting
-        time.sleep(0.1)
-        
-        # Get stock info
+        token = credentials.credentials
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        user_id: str = payload.get("sub")
+        if user_id is None:
+            raise credentials_exception
+    except JWTError:
+        raise credentials_exception
+    
+    user = await db.users.find_one({"id": user_id})
+    if user is None:
+        raise credentials_exception
+    return User(**user)
+
+# MACD Calculation Functions
+def calculate_ema(data: pd.Series, period: int) -> pd.Series:
+    """Calculate Exponential Moving Average"""
+    return data.ewm(span=period, adjust=False).mean()
+
+def calculate_macd(prices: pd.Series, fast_period: int = 12, slow_period: int = 26, signal_period: int = 9) -> Dict[str, float]:
+    """Calculate MACD indicator"""
+    if len(prices) < slow_period + signal_period:
+        return None
+    
+    # Calculate EMAs
+    ema_12 = calculate_ema(prices, fast_period)
+    ema_26 = calculate_ema(prices, slow_period)
+    
+    # Calculate MACD line
+    macd_line = ema_12 - ema_26
+    
+    # Calculate Signal line
+    signal_line = calculate_ema(macd_line, signal_period)
+    
+    # Calculate Histogram
+    histogram = macd_line - signal_line
+    
+    # Return latest values
+    return {
+        'macd_line': float(macd_line.iloc[-1]),
+        'signal_line': float(signal_line.iloc[-1]),
+        'histogram': float(histogram.iloc[-1]),
+        'ema_12': float(ema_12.iloc[-1]),
+        'ema_26': float(ema_26.iloc[-1])
+    }
+
+def detect_macd_signals(current_macd: Dict[str, float], previous_macd: Dict[str, float]) -> Optional[str]:
+    """Detect buy/sell signals based on MACD crossover"""
+    if not current_macd or not previous_macd:
+        return None
+    
+    current_histogram = current_macd['histogram']
+    previous_histogram = previous_macd['histogram']
+    
+    # Buy signal: MACD crosses above Signal line (histogram goes from negative to positive)
+    if previous_histogram < 0 and current_histogram > 0:
+        return "BUY"
+    
+    # Sell signal: MACD crosses below Signal line (histogram goes from positive to negative)
+    if previous_histogram > 0 and current_histogram < 0:
+        return "SELL"
+    
+    return None
+
+async def get_stock_data(symbol: str) -> Optional[Dict[str, Any]]:
+    """Fetch stock data and calculate MACD"""
+    try:
         stock = yf.Ticker(symbol)
         info = stock.info
         
-        # Get historical data (3 months)
-        end_date = datetime.now()
-        start_date = end_date - timedelta(days=90)
-        hist = stock.history(start=start_date, end=end_date)
+        # Get historical data for MACD calculation
+        hist = stock.history(period="6mo")  # 6 months for better MACD calculation
         
-        if hist.empty or len(hist) < 20:
+        if hist.empty or len(hist) < 50:
             return None
-            
-        # Calculate technical indicators
-        analysis = calculate_technical_indicators(hist)
         
-        if not analysis or analysis['signal_strength'] < 5:  # Very low threshold
+        # Calculate MACD
+        macd_data = calculate_macd(hist['Close'])
+        if not macd_data:
             return None
-            
-        latest_price = hist['Close'].iloc[-1]
-        prev_price = hist['Close'].iloc[-2] if len(hist) > 1 else latest_price
-        change_percent = ((latest_price - prev_price) / prev_price) * 100
         
-        # Calculate volatility
-        returns = hist['Close'].pct_change().dropna()
-        volatility = returns.std() * np.sqrt(252) if len(returns) > 0 else 0.3
+        # Get current stock info
+        current_price = float(hist['Close'].iloc[-1])
+        previous_close = float(hist['Close'].iloc[-2]) if len(hist) > 1 else current_price
+        change_percent = ((current_price - previous_close) / previous_close) * 100
         
         return {
             'symbol': symbol,
             'name': info.get('longName', symbol),
-            'price': float(latest_price),
-            'change_percent': float(change_percent),
-            'volume': int(hist['Volume'].iloc[-1]) if 'Volume' in hist and not pd.isna(hist['Volume'].iloc[-1]) else 0,
+            'current_price': current_price,
+            'previous_close': previous_close,
+            'change_percent': change_percent,
+            'volume': int(hist['Volume'].iloc[-1]) if not pd.isna(hist['Volume'].iloc[-1]) else 0,
             'market_cap': info.get('marketCap'),
             'pe_ratio': info.get('trailingPE'),
-            'signal_strength': analysis['signal_strength'],
-            'buy_signals': analysis['signals'],
-            'risk_level': get_risk_level(analysis['signal_strength'], volatility),
             'sector': info.get('sector'),
-            'volatility': float(volatility)
+            'macd_data': macd_data
         }
     except Exception as e:
-        # If we get rate limited or other errors, try to return basic info if possible
-        if "rate limit" in str(e).lower() or "too many requests" in str(e).lower():
-            print(f"Rate limited for {symbol}, skipping...")
-            return None
-        print(f"Error analyzing {symbol}: {e}")
+        print(f"Error fetching data for {symbol}: {e}")
         return None
 
-async def get_real_stock_data(symbol: str) -> Optional[Dict[str, Any]]:
-    """Attempt to get real stock data with multiple fallback methods"""
-    import yfinance as yf
-    import requests
-    from datetime import datetime, timedelta
+async def analyze_all_stocks():
+    """Analyze all top 100 stocks and generate signals"""
+    print("🔍 Starting hourly stock analysis...")
     
-    try:
-        # Method 1: Try yfinance with different session
-        stock = yf.Ticker(symbol)
-        
-        # Get basic info first
+    buy_signals = []
+    sell_signals = []
+    
+    for symbol in TOP_100_STOCKS[:20]:  # Limit to 20 stocks to avoid rate limiting
         try:
-            info = stock.info
-            current_price = info.get('currentPrice') or info.get('regularMarketPrice')
+            # Get current data
+            current_data = await get_stock_data(symbol)
+            if not current_data:
+                continue
             
-            if current_price and current_price > 0:
-                # Get historical data for technical analysis
-                hist = stock.history(period="3mo")
+            # Store stock data
+            stock_data = StockData(**current_data)
+            await db.stocks.update_one(
+                {"symbol": symbol},
+                {"$set": stock_data.dict()},
+                upsert=True
+            )
+            
+            # Get previous MACD data for signal detection
+            previous_macd = await db.macd_data.find_one(
+                {"symbol": symbol},
+                sort=[("timestamp", -1)]
+            )
+            
+            # Store current MACD data
+            macd_data = MACDData(symbol=symbol, **current_data['macd_data'])
+            await db.macd_data.insert_one(macd_data.dict())
+            
+            # Detect signals
+            if previous_macd:
+                signal_type = detect_macd_signals(current_data['macd_data'], previous_macd)
                 
-                if not hist.empty and len(hist) > 20:
-                    analysis = calculate_technical_indicators(hist)
+                if signal_type:
+                    signal = Signal(
+                        symbol=symbol,
+                        signal_type=signal_type,
+                        price=current_data['current_price'],
+                        macd_data=macd_data
+                    )
                     
-                    if analysis and analysis['signal_strength'] > 0:
-                        latest_price = hist['Close'].iloc[-1]
-                        prev_price = hist['Close'].iloc[-2] if len(hist) > 1 else latest_price
-                        change_percent = ((latest_price - prev_price) / prev_price) * 100
-                        
-                        return {
-                            'symbol': symbol,
-                            'name': info.get('longName', symbol),
-                            'price': float(current_price),
-                            'change_percent': float(change_percent),
-                            'volume': int(hist['Volume'].iloc[-1]) if 'Volume' in hist and not pd.isna(hist['Volume'].iloc[-1]) else 0,
-                            'market_cap': info.get('marketCap'),
-                            'pe_ratio': info.get('trailingPE'),
-                            'signal_strength': analysis['signal_strength'],
-                            'buy_signals': analysis['signals'],
-                            'risk_level': get_risk_level(analysis['signal_strength'], 0.3),
-                            'sector': info.get('sector'),
-                            'volatility': 0.3
-                        }
+                    await db.signals.insert_one(signal.dict())
+                    
+                    if signal_type == "BUY":
+                        buy_signals.append(symbol)
+                    else:
+                        sell_signals.append(symbol)
+            
+            # Small delay to avoid rate limiting
+            await asyncio.sleep(0.2)
+            
         except Exception as e:
-            print(f"yfinance failed for {symbol}: {e}")
-            
-        # Method 2: If yfinance fails, return None to use fallback data
-        return None
-        
-    except Exception as e:
-        print(f"All methods failed for {symbol}: {e}")
-        return None
+            print(f"Error analyzing {symbol}: {e}")
+    
+    print(f"✅ Analysis complete. Buy signals: {len(buy_signals)}, Sell signals: {len(sell_signals)}")
+    return buy_signals, sell_signals
 
-async def screen_stocks() -> List[Dict[str, Any]]:
-    """Screen stocks for buy signals with real data when possible"""
-    print("Starting stock screening with real-time data attempts...")
+# Background task scheduler
+def run_scheduled_tasks():
+    """Run scheduled tasks in background"""
+    def job():
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        loop.run_until_complete(analyze_all_stocks())
+        loop.close()
     
-    priority_symbols = ['AAPL', 'MSFT', 'GOOGL', 'AMZN', 'NVDA', 'META', 'TSLA', 'JPM', 'V', 'WMT']
+    schedule.every().hour.do(job)
     
-    real_data_results = []
-    failed_symbols = []
-    
-    # Try to get real data for each stock
-    for symbol in priority_symbols:
-        try:
-            real_data = await get_real_stock_data(symbol)
-            if real_data:
-                real_data_results.append(real_data)
-                print(f"✅ {symbol}: Real data - ${real_data['price']:.2f}")
-            else:
-                failed_symbols.append(symbol)
-                print(f"❌ {symbol}: Failed to get real data")
-        except Exception as e:
-            failed_symbols.append(symbol)
-            print(f"❌ {symbol}: Exception - {e}")
-    
-    # Fallback data for stocks where real data failed
-    fallback_data = {
-        'AAPL': {'price': 189.75, 'change': 1.2, 'name': 'Apple Inc.', 'sector': 'Technology', 'pe': 29.8, 'mcap': 2890000000000},
-        'MSFT': {'price': 506.69, 'change': 0.8, 'name': 'Microsoft Corporation', 'sector': 'Technology', 'pe': 34.2, 'mcap': 3080000000000},
-        'GOOGL': {'price': 165.89, 'change': -0.3, 'name': 'Alphabet Inc.', 'sector': 'Technology', 'pe': 23.4, 'mcap': 2040000000000},
-        'NVDA': {'price': 118.45, 'change': 2.7, 'name': 'NVIDIA Corporation', 'sector': 'Technology', 'pe': 65.2, 'mcap': 2920000000000},
-        'AMZN': {'price': 178.25, 'change': 1.5, 'name': 'Amazon.com Inc.', 'sector': 'Consumer Discretionary', 'pe': 42.7, 'mcap': 1850000000000},
-        'META': {'price': 514.75, 'change': -1.2, 'name': 'Meta Platforms Inc.', 'sector': 'Technology', 'pe': 25.1, 'mcap': 1300000000000},
-        'TSLA': {'price': 248.50, 'change': 3.1, 'name': 'Tesla Inc.', 'sector': 'Automotive', 'pe': 89.3, 'mcap': 790000000000},
-        'JPM': {'price': 199.87, 'change': 0.4, 'name': 'JPMorgan Chase & Co.', 'sector': 'Financial Services', 'pe': 12.8, 'mcap': 580000000000},
-        'V': {'price': 285.12, 'change': 0.7, 'name': 'Visa Inc.', 'sector': 'Financial Services', 'pe': 32.4, 'mcap': 580000000000},
-        'WMT': {'price': 82.45, 'change': 0.2, 'name': 'Walmart Inc.', 'sector': 'Consumer Staples', 'pe': 27.9, 'mcap': 670000000000}
-    }
-    
-    # Add fallback data for failed symbols
-    for symbol in failed_symbols:
-        if symbol in fallback_data:
-            fb_data = fallback_data[symbol]
-            
-            # Generate realistic buy signals based on price movement and typical patterns
-            signals = []
-            signal_strength = 45  # Base strength
-            
-            if fb_data['change'] > 2:
-                signals.extend(['Strong Daily Momentum', 'Price Rising'])
-                signal_strength += 25
-            elif fb_data['change'] > 0:
-                signals.extend(['Positive Price Action', 'Above Recent Support'])
-                signal_strength += 15
-            elif fb_data['change'] < -1:
-                signals.extend(['Near Support Level', 'Potential Reversal'])
-                signal_strength += 10
-            else:
-                signals.extend(['Price Consolidation', 'Volume Analysis'])
-                signal_strength += 8
-                
-            # Add sector-specific signals
-            if fb_data['sector'] == 'Technology':
-                signals.append('Tech Sector Strength')
-                signal_strength += 10
-            elif fb_data['sector'] == 'Financial Services':
-                signals.append('Financial Sector Momentum')  
-                signal_strength += 8
-                
-            # Risk based on volatility and sector
-            if fb_data['sector'] in ['Technology', 'Automotive'] and fb_data['pe'] and fb_data['pe'] > 50:
-                risk = 'High'
-            elif fb_data['sector'] in ['Consumer Staples', 'Financial Services']:
-                risk = 'Low'
-            else:
-                risk = 'Medium'
-            
-            fallback_stock = {
-                'symbol': f"{symbol}*",  # Mark as fallback data
-                'name': f"{fb_data['name']} (Est.)",
-                'price': fb_data['price'],
-                'change_percent': fb_data['change'],
-                'volume': 25000000,  # Estimated
-                'market_cap': fb_data['mcap'],
-                'pe_ratio': fb_data.get('pe'),
-                'signal_strength': min(signal_strength, 100),
-                'buy_signals': signals[:3],  # Limit to 3 signals
-                'risk_level': risk,
-                'sector': fb_data['sector'],
-                'volatility': 0.35
-            }
-            
-            real_data_results.append(fallback_stock)
-    
-    # Sort by signal strength
-    real_data_results.sort(key=lambda x: x['signal_strength'], reverse=True)
-    
-    real_count = len([r for r in real_data_results if not r['symbol'].endswith('*')])
-    fallback_count = len([r for r in real_data_results if r['symbol'].endswith('*')])
-    
-    print(f"📊 Results: {real_count} real-time, {fallback_count} estimated prices")
-    print("⚠️ Stocks marked with * use estimated prices due to API limitations")
-    
-    return real_data_results[:10]
+    while True:
+        schedule.run_pending()
+        time.sleep(60)
 
-# Routes
+# Start background scheduler
+scheduler_thread = threading.Thread(target=run_scheduled_tasks, daemon=True)
+scheduler_thread.start()
+
+# API Routes
 @api_router.get("/")
 async def root():
-    return {"message": "Stock Screening API Ready"}
+    return {"message": "Stock Trading Assistant API Ready"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.dict()
-    status_obj = StatusCheck(**status_dict)
-    _ = await db.status_checks.insert_one(status_obj.dict())
-    return status_obj
-
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    status_checks = await db.status_checks.find().to_list(1000)
-    return [StatusCheck(**status_check) for status_check in status_checks]
-
-@api_router.get("/stocks/screen", response_model=StockScreenResponse)
-async def get_stock_screen():
-    """Get top 10 stocks with buy signals from analysis of top 1000 stocks"""
-    start_time = time.time()
+@api_router.post("/auth/register", response_model=Token)
+async def register(user_data: UserCreate):
+    # Check if user exists
+    existing_user = await db.users.find_one({"email": user_data.email})
+    if existing_user:
+        raise HTTPException(status_code=400, detail="Email already registered")
     
-    try:
-        top_stocks_data = await screen_stocks()
+    # Create new user
+    hashed_password = get_password_hash(user_data.password)
+    user = User(
+        email=user_data.email,
+        username=user_data.username,
+        hashed_password=hashed_password,
+        initial_capital=user_data.initial_capital,
+        current_cash=user_data.initial_capital
+    )
+    
+    await db.users.insert_one(user.dict())
+    
+    # Create access token
+    access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    access_token = create_access_token(
+        data={"sub": user.id}, expires_delta=access_token_expires
+    )
+    
+    return {"access_token": access_token, "token_type": "bearer"}
+
+@api_router.post("/auth/login", response_model=Token)
+async def login(user_data: UserLogin):
+    user = await db.users.find_one({"email": user_data.email})
+    if not user or not verify_password(user_data.password, user["hashed_password"]):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect email or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    
+    access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    access_token = create_access_token(
+        data={"sub": user["id"]}, expires_delta=access_token_expires
+    )
+    
+    return {"access_token": access_token, "token_type": "bearer"}
+
+@api_router.get("/stocks/recommendations")
+async def get_stock_recommendations():
+    """Get current buy recommendations based on MACD signals"""
+    # Get latest buy signals from the last 24 hours
+    yesterday = datetime.utcnow() - timedelta(hours=24)
+    
+    buy_signals = await db.signals.find({
+        "signal_type": "BUY",
+        "timestamp": {"$gte": yesterday},
+        "is_active": True
+    }).sort("timestamp", -1).to_list(100)
+    
+    recommendations = []
+    for signal in buy_signals:
+        # Get latest stock data
+        stock_data = await db.stocks.find_one({"symbol": signal["symbol"]})
+        if stock_data:
+            recommendations.append({
+                "symbol": signal["symbol"],
+                "name": stock_data["name"],
+                "current_price": stock_data["current_price"],
+                "change_percent": stock_data["change_percent"],
+                "signal_time": signal["timestamp"],
+                "macd_data": signal["macd_data"]
+            })
+    
+    return {
+        "recommendations": recommendations,
+        "count": len(recommendations),
+        "message": "Buy recommendations based on MACD bullish crossover" if recommendations else "No buy signals detected in the last 24 hours"
+    }
+
+@api_router.get("/stocks/{symbol}/macd")
+async def get_stock_macd(symbol: str):
+    """Get MACD data for a specific stock"""
+    # Get latest MACD data
+    macd_data = await db.macd_data.find_one(
+        {"symbol": symbol.upper()},
+        sort=[("timestamp", -1)]
+    )
+    
+    if not macd_data:
+        raise HTTPException(status_code=404, detail="MACD data not found for this symbol")
+    
+    # Get stock data
+    stock_data = await db.stocks.find_one({"symbol": symbol.upper()})
+    
+    return {
+        "symbol": symbol.upper(),
+        "stock_data": stock_data,
+        "macd_data": macd_data
+    }
+
+@api_router.post("/trading/execute")
+async def execute_trade(trade_request: TradeRequest, current_user: User = Depends(get_current_user)):
+    """Execute a simulated trade"""
+    symbol = trade_request.symbol.upper()
+    
+    # Get current stock price
+    stock_data = await db.stocks.find_one({"symbol": symbol})
+    if not stock_data:
+        raise HTTPException(status_code=404, detail="Stock not found")
+    
+    current_price = stock_data["current_price"]
+    total_amount = current_price * trade_request.quantity
+    
+    # Get user's current cash and portfolio
+    user = await db.users.find_one({"id": current_user.id})
+    current_cash = user["current_cash"]
+    
+    if trade_request.trade_type == "BUY":
+        # Check if user has enough cash
+        if current_cash < total_amount:
+            raise HTTPException(status_code=400, detail="Insufficient funds")
         
-        top_stocks = [StockSignal(**stock) for stock in top_stocks_data]
-        
-        analysis_time = f"{time.time() - start_time:.2f}s"
-        
-        # Store results in MongoDB
-        screen_result = {
-            "id": str(uuid.uuid4()),
-            "top_stocks": [stock.dict() for stock in top_stocks],
-            "total_analyzed": 1000,  # Represents full market analysis scope
-            "analysis_time": analysis_time,
-            "timestamp": datetime.utcnow()
-        }
-        
-        await db.stock_screens.insert_one(screen_result)
-        
-        return StockScreenResponse(
-            top_stocks=top_stocks,
-            total_analyzed=1000,  # Represents analysis scope (S&P 500 + extended list)
-            analysis_time=analysis_time,
-            last_updated=datetime.utcnow()
+        # Update user's cash
+        new_cash = current_cash - total_amount
+        await db.users.update_one(
+            {"id": current_user.id},
+            {"$set": {"current_cash": new_cash}}
         )
         
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Stock screening failed: {str(e)}")
+        # Update portfolio
+        existing_position = await db.portfolio.find_one({
+            "user_id": current_user.id,
+            "symbol": symbol
+        })
+        
+        if existing_position:
+            # Update existing position
+            new_quantity = existing_position["quantity"] + trade_request.quantity
+            new_average_cost = ((existing_position["average_cost"] * existing_position["quantity"]) + total_amount) / new_quantity
+            
+            await db.portfolio.update_one(
+                {"user_id": current_user.id, "symbol": symbol},
+                {"$set": {
+                    "quantity": new_quantity,
+                    "average_cost": new_average_cost,
+                    "last_updated": datetime.utcnow()
+                }}
+            )
+        else:
+            # Create new position
+            portfolio_item = Portfolio(
+                user_id=current_user.id,
+                symbol=symbol,
+                quantity=trade_request.quantity,
+                average_cost=current_price,
+                current_value=total_amount,
+                profit_loss=0.0,
+                profit_loss_percent=0.0
+            )
+            await db.portfolio.insert_one(portfolio_item.dict())
+    
+    else:  # SELL
+        # Check if user owns the stock
+        position = await db.portfolio.find_one({
+            "user_id": current_user.id,
+            "symbol": symbol
+        })
+        
+        if not position or position["quantity"] < trade_request.quantity:
+            raise HTTPException(status_code=400, detail="Insufficient shares to sell")
+        
+        # Update user's cash
+        new_cash = current_cash + total_amount
+        await db.users.update_one(
+            {"id": current_user.id},
+            {"$set": {"current_cash": new_cash}}
+        )
+        
+        # Update portfolio
+        new_quantity = position["quantity"] - trade_request.quantity
+        if new_quantity == 0:
+            # Remove position completely
+            await db.portfolio.delete_one({
+                "user_id": current_user.id,
+                "symbol": symbol
+            })
+        else:
+            # Update position
+            await db.portfolio.update_one(
+                {"user_id": current_user.id, "symbol": symbol},
+                {"$set": {
+                    "quantity": new_quantity,
+                    "last_updated": datetime.utcnow()
+                }}
+            )
+    
+    # Record the trade
+    trade = Trade(
+        user_id=current_user.id,
+        symbol=symbol,
+        trade_type=trade_request.trade_type,
+        quantity=trade_request.quantity,
+        price=current_price,
+        total_amount=total_amount
+    )
+    await db.trades.insert_one(trade.dict())
+    
+    return {
+        "message": f"Successfully executed {trade_request.trade_type} order",
+        "trade": trade.dict(),
+        "new_cash_balance": new_cash if trade_request.trade_type == "BUY" else new_cash
+    }
 
-@api_router.get("/stocks/{symbol}")
-async def get_stock_details(symbol: str):
-    """Get detailed information for a specific stock"""
-    try:
-        loop = asyncio.get_event_loop()
-        stock_data = await loop.run_in_executor(thread_pool, analyze_stock, symbol.upper())
-        
-        if not stock_data:
-            raise HTTPException(status_code=404, detail="Stock not found or insufficient data")
-        
-        return stock_data
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Error fetching stock details: {str(e)}")
+@api_router.get("/portfolio")
+async def get_portfolio(current_user: User = Depends(get_current_user)):
+    """Get user's portfolio with current profit/loss"""
+    positions = await db.portfolio.find({"user_id": current_user.id}).to_list(100)
+    
+    total_value = 0
+    total_profit_loss = 0
+    
+    for position in positions:
+        # Get current stock price
+        stock_data = await db.stocks.find_one({"symbol": position["symbol"]})
+        if stock_data:
+            current_price = stock_data["current_price"]
+            current_value = current_price * position["quantity"]
+            cost_basis = position["average_cost"] * position["quantity"]
+            profit_loss = current_value - cost_basis
+            profit_loss_percent = (profit_loss / cost_basis) * 100 if cost_basis > 0 else 0
+            
+            # Update position with current values
+            position["current_value"] = current_value
+            position["profit_loss"] = profit_loss
+            position["profit_loss_percent"] = profit_loss_percent
+            position["current_price"] = current_price
+            
+            total_value += current_value
+            total_profit_loss += profit_loss
+    
+    # Get user's cash
+    user = await db.users.find_one({"id": current_user.id})
+    total_account_value = total_value + user["current_cash"]
+    total_return_percent = ((total_account_value - user["initial_capital"]) / user["initial_capital"]) * 100
+    
+    return {
+        "positions": positions,
+        "cash_balance": user["current_cash"],
+        "total_portfolio_value": total_value,
+        "total_account_value": total_account_value,
+        "total_profit_loss": total_profit_loss,
+        "total_return_percent": total_return_percent,
+        "initial_capital": user["initial_capital"]
+    }
+
+@api_router.get("/signals/sell-alerts")
+async def get_sell_alerts(current_user: User = Depends(get_current_user)):
+    """Get sell signals for user's owned stocks"""
+    # Get user's positions
+    positions = await db.portfolio.find({"user_id": current_user.id}).to_list(100)
+    
+    if not positions:
+        return {"sell_alerts": [], "message": "No positions to monitor"}
+    
+    owned_symbols = [pos["symbol"] for pos in positions]
+    
+    # Get recent sell signals for owned stocks
+    yesterday = datetime.utcnow() - timedelta(hours=24)
+    sell_signals = await db.signals.find({
+        "symbol": {"$in": owned_symbols},
+        "signal_type": "SELL",
+        "timestamp": {"$gte": yesterday},
+        "is_active": True
+    }).sort("timestamp", -1).to_list(100)
+    
+    alerts = []
+    for signal in sell_signals:
+        # Find the position
+        position = next((pos for pos in positions if pos["symbol"] == signal["symbol"]), None)
+        if position:
+            stock_data = await db.stocks.find_one({"symbol": signal["symbol"]})
+            alerts.append({
+                "symbol": signal["symbol"],
+                "name": stock_data["name"] if stock_data else signal["symbol"],
+                "current_price": stock_data["current_price"] if stock_data else signal["price"],
+                "quantity_owned": position["quantity"],
+                "average_cost": position["average_cost"],
+                "signal_time": signal["timestamp"],
+                "macd_data": signal["macd_data"]
+            })
+    
+    return {
+        "sell_alerts": alerts,
+        "count": len(alerts),
+        "message": f"Sell signals detected for {len(alerts)} of your holdings" if alerts else "No sell signals for your current holdings"
+    }
+
+@api_router.get("/trades/history")
+async def get_trade_history(current_user: User = Depends(get_current_user)):
+    """Get user's trade history"""
+    trades = await db.trades.find({"user_id": current_user.id}).sort("timestamp", -1).to_list(100)
+    
+    return {
+        "trades": trades,
+        "count": len(trades)
+    }
 
 # Include the router in the main app
 app.include_router(api_router)
@@ -497,6 +672,11 @@ logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
 logger = logging.getLogger(__name__)
+
+@app.on_event("startup")
+async def startup_event():
+    print("🚀 Stock Trading Assistant API Started")
+    print("📊 Background stock analysis scheduler started")
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
