@@ -771,6 +771,8 @@ const WatchlistTab = ({ token }) => {
     </div>
   );
 };
+
+const SellAlertsTab = ({ token }) => {
   const [alerts, setAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
 
