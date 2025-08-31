@@ -865,7 +865,6 @@ const SellAlertsTab = ({ token }) => {
     </div>
   );
 };
-};
 
 // Main App Component
 function App() {
