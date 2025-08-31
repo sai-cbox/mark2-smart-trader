@@ -442,6 +442,12 @@ async def get_stock_macd(symbol: str):
     # Get stock data
     stock_data = await db.stocks.find_one({"symbol": symbol.upper()})
     
+    # Convert ObjectIds to strings and clean up the data
+    if macd_data and "_id" in macd_data:
+        del macd_data["_id"]
+    if stock_data and "_id" in stock_data:
+        del stock_data["_id"]
+    
     return {
         "symbol": symbol.upper(),
         "stock_data": stock_data,
