@@ -295,6 +295,31 @@ const PortfolioTab = ({ token }) => {
       setPortfolio(response.data);
     } catch (err) {
       console.error("Error fetching portfolio:", err);
+      
+      // Handle authentication errors
+      if (err.response?.status === 401) {
+        setPortfolio({
+          error: "Authentication failed. Please log in again.",
+          positions: [],
+          cash_balance: 0,
+          total_portfolio_value: 0,
+          total_account_value: 0,
+          total_profit_loss: 0,
+          total_return_percent: 0,
+          initial_capital: 0
+        });
+      } else {
+        setPortfolio({
+          error: err.response?.data?.detail || "Failed to load portfolio",
+          positions: [],
+          cash_balance: 0,
+          total_portfolio_value: 0,
+          total_account_value: 0,
+          total_profit_loss: 0,
+          total_return_percent: 0,
+          initial_capital: 0
+        });
+      }
     } finally {
       setLoading(false);
     }
